@@ -25,7 +25,8 @@ py -m venv .venv
 | 図鑑の項目・説明・URL・相性 | `soundhatch/catalog.json`（並び順が図鑑No.） |
 | 絵 | `soundhatch/assets/art/` に `<id>.png` を置く |
 | 孵化の言い訳・卵の感想 | `soundhatch/texts.json` |
-| ひびの速さ・確率 | `soundhatch/model.py` の先頭 |
+| 卵の進む速さ・確率 | `soundhatch/model.py` の先頭 |
+| 画面のひびの本数・走る条件・速さ | `soundhatch/cracks.py` の先頭 |
 | 無音や衝撃の閾値・帯域 | `soundhatch/analysis.py` の先頭 |
 
 相性（`affinity`）は `low` / `mid` / `high`（低・中・高音）、`punch`（強弱が激しい）、`calm`（強弱が少ない）です。今の割り当ては仮です。

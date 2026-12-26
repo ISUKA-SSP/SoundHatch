@@ -95,7 +95,7 @@ class Detail(QWidget):
         self.session = session
         self.entry: Entry | None = None
         self.position = 0
-        self.back_button = QPushButton("一覧へ戻る", clicked=self.back)
+        self.back_button = QPushButton("一覧へ戻る", clicked=lambda: self.back.emit())
         self.link = QPushButton("noteで見る", clicked=self._open_link)
         self.picture = Picture()
         self.title, self.description = text_label("heading"), text_label()

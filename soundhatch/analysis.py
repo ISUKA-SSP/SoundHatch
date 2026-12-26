@@ -22,6 +22,7 @@ class Frame:
     db: float
     bands: np.ndarray  # 合計1の帯域比率。無音なら全部0
     impact: float      # 0〜1
+    rise: float = 0.0  # 直近の平均より何dB大きいか。IMPACT_RISE_DB 以上で衝撃になる
 
     @property
     def audible(self) -> bool:
@@ -55,7 +56,7 @@ class Analyzer:
             self._baseline = None
             return Frame(seconds, db, np.zeros(BANDS), 0.0)
 
-        impact = 0.0
+        impact = rise = 0.0
         if self._baseline is None:  # 鳴り始めは衝撃に数えない
             self._baseline = db
         else:
@@ -70,4 +71,4 @@ class Analyzer:
         power = np.abs(np.fft.rfft(block * self._window)) ** 2
         bands = np.array([power[mask].sum() for mask in self._masks])
         total = bands.sum()
-        return Frame(seconds, db, bands / total if total > 0 else bands, impact)
+        return Frame(seconds, db, bands / total if total > 0 else bands, impact, max(0.0, rise))

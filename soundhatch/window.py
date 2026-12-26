@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
 from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudio, QMediaPlayer
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QListWidget, QMainWindow,
+from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMainWindow,
                                QMessageBox, QPushButton, QSlider, QStackedWidget, QStyle,
                                QStyleOptionSlider, QVBoxLayout, QWidget)
 
@@ -58,6 +58,36 @@ class ClickSlider(QSlider):
         super().mousePressEvent(event)
 
 
+class SmoothList(QListWidget):
+    """ピクセル単位でスクロールする一覧。ホイールの1目盛りも滑らかに動かす。"""
+
+    def __init__(self, **options) -> None:
+        super().__init__(**options)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.verticalScrollBar().setSingleStep(20)
+        self._glide = QPropertyAnimation(self.verticalScrollBar(), b"value", self)
+        self._glide.setDuration(160)
+        self._glide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.verticalScrollBar().sliderPressed.connect(self._glide.stop)
+
+    def wheelEvent(self, event) -> None:
+        delta = event.angleDelta().y()
+        # タッチパッドの細かい入力はそのまま追従させる
+        if not event.pixelDelta().isNull() or abs(delta) < 120:
+            self._glide.stop()
+            super().wheelEvent(event)
+            return
+        bar = self.verticalScrollBar()
+        moving = self._glide.state() == QPropertyAnimation.State.Running
+        start = self._glide.endValue() if moving else bar.value()
+        target = max(bar.minimum(), min(bar.maximum(), start - round(delta / 120 * 72)))
+        self._glide.stop()
+        self._glide.setStartValue(bar.value())
+        self._glide.setEndValue(target)
+        self._glide.start()
+        event.accept()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, session: Session, player: Player) -> None:
         super().__init__()
@@ -68,7 +98,7 @@ class MainWindow(QMainWindow):
         self.resize(900, 680)
 
         self.egg = EggView()
-        self.playlist = QListWidget(objectName="playlist")
+        self.playlist = SmoothList(objectName="playlist")
         self.hint = QLabel("ここに音楽ファイルやフォルダをドロップ", objectName="muted")
         self.add_button = QPushButton("曲を追加", clicked=self._choose_files)
         self.remove_button = QPushButton("リストから外す", clicked=self._remove_selected)
@@ -246,12 +276,11 @@ class MainWindow(QMainWindow):
     def _sync_egg(self) -> None:
         egg = self.session.state.egg
         self.egg.set_egg(egg.seed, egg.progress)
-        self.egg.update()
 
     def _on_frame(self, frame) -> None:
         self.egg.on_frame(frame)
         if not self.session.showing_result:
-            self._sync_egg()
+            self.egg.grow(self.session.state.egg.progress, frame)
 
     def _on_hatched(self, entry, hatch) -> None:
         self.egg.show_result(entry, hatch, len(self.session.state.of(entry.id)) == 1)

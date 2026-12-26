@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import random
 
 import numpy as np
 from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
@@ -10,40 +9,14 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRadialGr
 from PySide6.QtWidgets import QWidget
 
 from . import art
-from .analysis import BANDS, SILENCE_DB, Frame
+from .analysis import BANDS, IMPACT_FULL_DB, IMPACT_RISE_DB, SILENCE_DB, Frame
+from .cracks import EGG, STROKES, CrackDisplay, make_strokes
 from .model import Entry, Hatch
 
-CRACKS = 16
-
-
-def _egg_path() -> QPainterPath:
-    path = QPainterPath(QPointF(0, -130))
-    path.cubicTo(62, -130, 100, -35, 100, 28)
-    path.cubicTo(100, 88, 56, 124, 0, 124)
-    path.cubicTo(-56, 124, -100, 88, -100, 28)
-    path.cubicTo(-100, -35, -62, -130, 0, -130)
-    return path
-
-
-EGG = _egg_path()
-
-
-def make_cracks(seed: int) -> list[list[QPointF]]:
-    """最初の1本が殻を横切り、残りはそこから枝分かれする。"""
-    rng = random.Random(seed)
-    main = [QPointF(x, rng.uniform(-6, 6) + (13 if i % 2 else -13))
-            for i, x in enumerate(np.linspace(-104, 104, 15))]
-    cracks = [main]
-    while len(cracks) < CRACKS:
-        origin = rng.choice(rng.choice(cracks)[1:-1])
-        angle = rng.choice((-1, 1)) * rng.uniform(0.7, 2.4)
-        points = [origin]
-        for _ in range(rng.randint(4, 7)):
-            angle += rng.uniform(-0.8, 0.8)
-            step = rng.uniform(11, 22)
-            points.append(points[-1] + QPointF(math.cos(angle) * step, math.sin(angle) * step))
-        cracks.append(points)
-    return cracks
+BAR_COLORS = [QColor.fromHsv(round(20 + 52 * i / (BANDS - 1)), 170, 236) for i in range(BANDS)]
+METER_COLOR = QColor("#8fa3bf")
+HIT_COLOR = QColor("#ff6b4a")
+FLASH_MS = 350.0
 
 
 class EggView(QWidget):
@@ -51,30 +24,45 @@ class EggView(QWidget):
         super().__init__()
         self.setMinimumSize(380, 420)
         self._seed: int | None = None
-        self._cracks: list[list[QPointF]] = []
-        self.progress = 0.0
+        self._strokes: list[list[QPointF]] = []
+        self.cracks = CrackDisplay()
         self.remark = ""
         self.result: tuple[Entry, Hatch, bool] | None = None
         self._levels = np.zeros(BANDS)
         self._targets = np.zeros(BANDS)
         self._shake = 0.0
+        self._rise = 0.0         # 衝撃メーターの表示(dB)
+        self._hit_at = -1e9      # 最後に閾値を越えた時刻(ms)
+        self._last_tick = 0.0
         self._clock = QElapsedTimer()
         self._clock.start()
         self._since_result = QElapsedTimer()
-        self._timer = QTimer(self, interval=33)
+        self._timer = QTimer(self, interval=16)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
     def set_egg(self, seed: int, progress: float) -> None:
         if seed != self._seed:
             self._seed = seed
-            self._cracks = make_cracks(seed)
-        self.progress = progress
+            self._strokes = make_strokes(seed)
+            self.cracks.restore(progress)
+            self.update()
+
+    def grow(self, progress: float, frame: Frame) -> None:
+        if self.cracks.feed(progress, frame, self._now()):
+            self._shake = max(self._shake, 0.35)
+
+    def _now(self) -> float:
+        return self._clock.nsecsElapsed() / 1e6
 
     def on_frame(self, frame: Frame) -> None:
         loudness = max(0.0, min(1.0, (frame.db - SILENCE_DB) / -SILENCE_DB))
         self._targets = np.sqrt(frame.bands) * loudness
         self._shake = max(self._shake, frame.impact)
+        self._rise = max(self._rise, frame.rise)
+        if frame.impact:
+            self._hit_at = self._now()
 
     def quiet(self) -> None:
         self._targets = np.zeros(BANDS)
@@ -89,9 +77,15 @@ class EggView(QWidget):
         self.result = None
 
     def _tick(self) -> None:
-        moving = np.abs(self._targets - self._levels).max() > 0.002 or self._shake > 0.01
-        self._levels += (self._targets - self._levels) * 0.35
-        self._shake *= 0.86
+        now = self._now()
+        steps = min(4.0, (now - self._last_tick) / 33)  # 描画間隔が揺れても同じ速さで動かす
+        self._last_tick = now
+        moving = (np.abs(self._targets - self._levels).max() > 0.002 or self._shake > 0.01
+                  or self._rise > 0.05 or now - self._hit_at < FLASH_MS + 50
+                  or self.cracks.running(now - 50))  # 走り終わりの1枚まで描く
+        self._levels += (self._targets - self._levels) * (1 - 0.65 ** steps)
+        self._shake *= 0.86 ** steps
+        self._rise *= 0.88 ** steps
         if self.isVisible() and (moving or self.result):
             self.update()
 
@@ -105,9 +99,10 @@ class EggView(QWidget):
         glow.setColorAt(1, QColor("#1f2631"))
         p.fillRect(self.rect(), glow)
 
-        stage = height - 70
-        scale = min(width / 340, stage / 360)
-        ground = height * 0.42 + 124 * scale
+        panel = max(80.0, min(170.0, height * 0.24))  # 下のスペクトラムの高さ
+        stage = height - panel
+        scale = min(width / 340, stage / 330)
+        ground = (stage - 330 * scale) / 2 + 280 * scale
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 70))
         p.drawEllipse(QPointF(width / 2, ground), 92 * scale, 13 * scale)
@@ -124,7 +119,7 @@ class EggView(QWidget):
             p.restore()
             if self.remark:
                 self._draw_remark(p, scale, ground)
-        self._draw_bars(p)
+        self._draw_spectrum(p, QRectF(20, stage + 12, width - 40, panel - 24))
 
     def _draw_egg(self, p: QPainter) -> None:
         shell = QRadialGradient(-34, -52, 210)
@@ -135,14 +130,16 @@ class EggView(QWidget):
         p.drawPath(EGG)
         p.setClipPath(EGG)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        pen = QPen(QColor("#5b4630"), 2.6)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
-        for i, points in enumerate(self._cracks):
-            # ひびは順に現れ、全部で進み具合1になるまで伸びる
-            grown = self.progress * (CRACKS + 1) / 2 - i / 2
-            if grown > 0:
-                p.drawPath(self._partial(points, min(1.0, grown)))
+        now = self._now()
+        paths = [self._partial(self._strokes[i], self.cracks.ratio(i, now)) for i in range(self.cracks.count)]
+        # 明るい縁を全部描いてから、ひび本体を重ねる
+        for color, shift in ((QColor(255, 252, 240, 150), 1.4), (QColor("#4f3b28"), 0)):
+            for i, path in enumerate(paths):
+                pen = QPen(color, 3.4 - 1.9 * i / STROKES)  # 先に入ったひびほど太い
+                pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                p.setPen(pen)
+                p.drawPath(path.translated(shift, shift))
 
     @staticmethod
     def _partial(points: list[QPointF], ratio: float) -> QPainterPath:
@@ -208,12 +205,38 @@ class EggView(QWidget):
                    Qt.AlignmentFlag.AlignCenter, self.remark)
         p.restore()
 
-    def _draw_bars(self, p: QPainter) -> None:
-        gap, area = 6, min(self.width() - 40, 420)
-        bar = (area - gap * (BANDS - 1)) / BANDS
-        left, base = (self.width() - area) / 2, self.height() - 14
+    def _draw_spectrum(self, p: QPainter, area: QRectF) -> None:
+        meter_w, gap = 40.0, 6.0
+        bars_w = min(area.width() - meter_w - 24, 460)
+        left = area.left() + (area.width() - bars_w - meter_w - 24) / 2
+        bar = (bars_w - gap * (BANDS - 1)) / BANDS
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#f2b233"))
         for i, level in enumerate(self._levels):
-            h = 3 + 42 * float(level)
-            p.drawRoundedRect(QRectF(left + i * (bar + gap), base - h, bar, h), 2, 2)
+            h = 3 + (area.height() - 3) * min(1.0, float(level) * 1.35)
+            p.setBrush(BAR_COLORS[i])
+            p.drawRoundedRect(QRectF(left + i * (bar + gap), area.bottom() - h, bar, h), 2, 2)
+        self._draw_meter(p, QRectF(left + bars_w + 24, area.top(), meter_w, area.height()))
+
+    def _draw_meter(self, p: QPainter, area: QRectF) -> None:
+        """直近の平均からの音量上昇。線を越えると衝撃になり、色が変わる。"""
+        def height(db: float) -> float:  # 閾値の線が半分の高さに来る目盛り
+            return track.height() * min(1.0, db / IMPACT_FULL_DB) ** 0.5
+
+        flash = max(0.0, 1 - (self._now() - self._hit_at) / FLASH_MS)
+        track = QRectF(area.center().x() - 7, area.top(), 14, area.height() - 18)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 22))
+        p.drawRoundedRect(track, 3, 3)
+        h = height(self._rise)
+        p.setBrush(HIT_COLOR if flash > 0 else METER_COLOR)
+        p.drawRoundedRect(QRectF(track.left(), track.bottom() - h, track.width(), h), 3, 3)
+        y = track.bottom() - height(IMPACT_RISE_DB)
+        p.setPen(QPen(HIT_COLOR if flash > 0 else QColor("#f1ece0"), 2 + 2 * flash))
+        p.drawLine(QPointF(track.left() - 6, y), QPointF(track.right() + 6, y))
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setBold(flash > 0)
+        p.setFont(font)
+        p.setPen(HIT_COLOR if flash > 0 else QColor("#a5b1c2"))
+        p.drawText(QRectF(area.left(), area.bottom() - 14, area.width(), 16),
+                   Qt.AlignmentFlag.AlignCenter, "衝撃")

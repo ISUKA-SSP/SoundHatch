@@ -8,7 +8,8 @@ os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEventLoop, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -85,6 +86,10 @@ def test_play_hatch_and_zukan(app, tmp_path):
     assert w.zukan.currentIndex() == 1
     assert "2. c.wav" in w.zukan.detail.tracks.text()
     assert not w.session.state.is_new_kind(entry.id)
+    QTest.mouseClick(w.zukan.detail.back_button, Qt.MouseButton.LeftButton)
+    assert w.zukan.currentIndex() == 0  # 一覧へ戻り、もう一度開ける
+    QTest.mouseClick(w.zukan.list.viewport(), Qt.MouseButton.LeftButton, pos=center)
+    assert w.zukan.currentIndex() == 1
 
     QTest.mouseClick(w.play_button, Qt.MouseButton.LeftButton)  # 一時停止
     pause(150)
@@ -137,4 +142,24 @@ def test_remove_seek_and_replay(app, tmp_path):
     w.playlist.setCurrentRow(0)
     w.remove_button.click()
     assert not w.player.playing and w.player.index == -1
+    w.close()
+
+
+def test_playlist_scrolls_by_pixel(app, tmp_path):
+    w = window_for(tmp_path, speed=1)
+    w.playlist.addItems([f"曲{i}\n―" for i in range(60)])
+    w.show()
+    pause(50)
+    bar = w.playlist.verticalScrollBar()
+    assert bar.maximum() > 1000  # 行数ではなくピクセル数
+    where = QPointF(w.playlist.viewport().rect().center())
+    seen = []
+    bar.valueChanged.connect(seen.append)
+    for _ in range(2):  # 続けて回したら移動量は足される
+        event = QWheelEvent(where, w.playlist.viewport().mapToGlobal(where), QPoint(), QPoint(0, -120),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                            Qt.ScrollPhase.NoScrollPhase, False)
+        QApplication.sendEvent(w.playlist.viewport(), event)
+    wait(lambda: bar.value() == 144)
+    assert len(seen) > 3 and seen == sorted(seen)
     w.close()
