@@ -3,16 +3,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudio, QMediaPlayer
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMainWindow,
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPushButton, QSlider, QStackedWidget, QStyle,
                                QStyleOptionSlider, QVBoxLayout, QWidget)
 
 from .egg_view import EggView
 from .player import AUDIO_SUFFIXES, Player
 from .session import Session
+from .widgets import SmoothList
 from .zukan import Zukan, clock
 
 STYLE = """
@@ -56,36 +57,6 @@ class ClickSlider(QSlider):
                 x = round(event.position().x() - handle.width() / 2)
                 self.setSliderPosition(QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), x, span))
         super().mousePressEvent(event)
-
-
-class SmoothList(QListWidget):
-    """ピクセル単位でスクロールする一覧。ホイールの1目盛りも滑らかに動かす。"""
-
-    def __init__(self, **options) -> None:
-        super().__init__(**options)
-        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-        self.verticalScrollBar().setSingleStep(20)
-        self._glide = QPropertyAnimation(self.verticalScrollBar(), b"value", self)
-        self._glide.setDuration(160)
-        self._glide.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.verticalScrollBar().sliderPressed.connect(self._glide.stop)
-
-    def wheelEvent(self, event) -> None:
-        delta = event.angleDelta().y()
-        # タッチパッドの細かい入力はそのまま追従させる
-        if not event.pixelDelta().isNull() or abs(delta) < 120:
-            self._glide.stop()
-            super().wheelEvent(event)
-            return
-        bar = self.verticalScrollBar()
-        moving = self._glide.state() == QPropertyAnimation.State.Running
-        start = self._glide.endValue() if moving else bar.value()
-        target = max(bar.minimum(), min(bar.maximum(), start - round(delta / 120 * 72)))
-        self._glide.stop()
-        self._glide.setStartValue(bar.value())
-        self._glide.setEndValue(target)
-        self._glide.start()
-        event.accept()
 
 
 class MainWindow(QMainWindow):

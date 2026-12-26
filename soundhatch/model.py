@@ -17,6 +17,7 @@ HERE = Path(__file__).parent
 BASE_SECONDS = 240.0      # 強弱のない音だけで孵るまでの秒数。普通の曲で約3分を狙う
 IMPACT_PROGRESS = 0.02    # 最大の衝撃1回で進む割合
 RARITY_WEIGHTS = {"normal": 95.0, "rare": 5.0}
+COMPLETE = "complete"     # 抽選には入らず、ほかを全部見つけた次の卵で孵る
 AFFINITY_BONUS = 2.0      # 相性が最高のとき、重みは 1+この値 倍
 # ---------------------------------------------------------------------
 
@@ -34,7 +35,7 @@ class Entry:
     url: str
     rarity: str
     weight: float
-    affinity: str     # low / mid / high / punch / calm
+    affinity: str     # low / mid / high / punch / calm。空なら音に左右されない
 
 
 def load_catalog(path: Path = HERE / "catalog.json") -> list[Entry]:
@@ -109,8 +110,11 @@ class Hatch:
     seen: bool = False
 
 
-def draw(entries: list[Entry], egg: Egg, rng: random.Random) -> Entry:
+def draw(entries: list[Entry], egg: Egg, rng: random.Random, found: set[str] = frozenset()) -> Entry:
     """レア度を先に抽選し、その枠の中で音との相性に応じて選ぶ。"""
+    rewards = [e for e in entries if e.rarity == COMPLETE and e.id not in found]
+    if rewards and all(e.id in found for e in entries if e.rarity != COMPLETE):
+        return rewards[0]
     tiers = [r for r in RARITY_WEIGHTS if any(e.rarity == r for e in entries)]
     tier = rng.choices(tiers, [RARITY_WEIGHTS[r] for r in tiers])[0]
     pool = [e for e in entries if e.rarity == tier]
@@ -122,7 +126,8 @@ def draw(entries: list[Entry], egg: Egg, rng: random.Random) -> Entry:
 def make_hatch(entry: Entry, egg: Egg, texts: dict, rng: random.Random) -> Hatch:
     shares = egg.shares()
     key = "low_impact" if egg.last_impact_low else max(shares, key=shares.get)
-    remarks = texts["remarks"].get(entry.id) or texts["remarks"]["*"]
+    remarks = texts["remarks"]
+    remarks = remarks.get(entry.id) or remarks["*title" if entry.kind == "title" else "*"]
     return Hatch(
         entry_id=entry.id,
         at=datetime.now().astimezone().isoformat(timespec="seconds"),

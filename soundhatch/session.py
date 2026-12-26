@@ -64,7 +64,7 @@ class Session(QObject):
             self._hatch(egg)
 
     def _hatch(self, egg: Egg) -> None:
-        entry = draw(self.entries, egg, self.rng)
+        entry = draw(self.entries, egg, self.rng, {h.entry_id for h in self.state.hatches})
         hatch = make_hatch(entry, egg, self.texts, self.rng)
         self.state.hatches.append(hatch)
         self.state.egg = Egg()

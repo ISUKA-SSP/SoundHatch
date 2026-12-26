@@ -5,13 +5,14 @@ from datetime import datetime
 
 from PySide6.QtCore import QRect, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPixmap
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate,
                                QVBoxLayout, QWidget)
 
 from . import art
 from .model import Entry
 from .session import Session
+from .widgets import SmoothList
 
 ENTRY_ROLE = Qt.ItemDataRole.UserRole
 TILE = QSize(196, 176)
@@ -49,7 +50,8 @@ class TileDelegate(QStyledItemDelegate):
         p.setPen(QColor("#f2b233") if active and found else QColor("#3b4657"))
         p.setBrush(QColor("#2b3442"))
         p.drawRoundedRect(rect, 6, 6)
-        draw_fitted(p, art.picture(entry) if found else art.silhouette(entry), rect.adjusted(12, 12, -12, -46))
+        box, ratio = rect.adjusted(12, 12, -12, -46), p.device().devicePixelRatioF()
+        draw_fitted(p, art.thumbnail(entry, found, box.size() * ratio), box)
         font = QFont(option.font)
         p.setFont(font)
         p.setPen(QColor("#9aa7ba"))
@@ -193,10 +195,10 @@ class Zukan(QStackedWidget):
         super().__init__()
         self.session = session
         self.count_label = QLabel(objectName="muted")
-        self.list = QListWidget()
-        self.list.setViewMode(QListWidget.ViewMode.IconMode)
-        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.list.setMovement(QListWidget.Movement.Static)
+        self.list = SmoothList()
+        self.list.setViewMode(SmoothList.ViewMode.IconMode)
+        self.list.setResizeMode(SmoothList.ResizeMode.Adjust)
+        self.list.setMovement(SmoothList.Movement.Static)
         self.list.setUniformItemSizes(True)
         self.list.setMouseTracking(True)
         self.list.setItemDelegate(TileDelegate(session, self.list))

@@ -12,6 +12,7 @@ from . import art
 from .analysis import BANDS, IMPACT_FULL_DB, IMPACT_RISE_DB, SILENCE_DB, Frame
 from .cracks import EGG, STROKES, CrackDisplay, make_strokes
 from .model import Entry, Hatch
+from .widgets import draw_lines
 
 BAR_COLORS = [QColor.fromHsv(round(20 + 52 * i / (BANDS - 1)), 170, 236) for i in range(BANDS)]
 METER_COLOR = QColor("#8fa3bf")
@@ -105,10 +106,10 @@ class EggView(QWidget):
         ground = (stage - 330 * scale) / 2 + 280 * scale
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 70))
-        p.drawEllipse(QPointF(width / 2, ground), 92 * scale, 13 * scale)
+        p.drawEllipse(QPointF(width / 2, ground - (22 * scale if self.result else 0)), 92 * scale, 13 * scale)
 
         if self.result:
-            self._draw_result(p, scale, ground)
+            self._draw_result(p, scale, ground - 22 * scale, stage)
         else:
             p.save()
             p.translate(width / 2, ground)
@@ -154,7 +155,7 @@ class EggView(QWidget):
                 break
         return path
 
-    def _draw_result(self, p: QPainter, scale: float, ground: float) -> None:
+    def _draw_result(self, p: QPainter, scale: float, ground: float, bottom: float) -> None:
         entry, _hatch, is_new = self.result
         t = min(1.0, self._since_result.elapsed() / 450)
         ease = 1 - (1 - t) ** 3
@@ -182,13 +183,23 @@ class EggView(QWidget):
         p.setOpacity(ease)
         p.drawPixmap(QRectF((self.width() - w) / 2, ground - 20 * scale - h, w, h),
                      picture, QRectF(picture.rect()))
+        # 上に番号、下に名前。長い記事名は小さくして2行まで（全文は図鑑で読める）
         font = QFont(self.font())
-        font.setPixelSize(round(20 * scale))
         font.setBold(True)
+        font.setPixelSize(round(13 * scale))
         p.setFont(font)
+        p.setPen(QColor("#f2b233"))
+        top, width = ground + 8 * scale, self.width() - 32
+        p.drawText(QRectF(16, top, width, 18 * scale), Qt.AlignmentFlag.AlignCenter,
+                   f"No.{entry.no:03d}" + ("   NEW" if is_new else ""))
         p.setPen(QColor("#fff6e0"))
-        text = f"No.{entry.no:03d}  {entry.name}" + ("   NEW" if is_new else "")
-        p.drawText(QRectF(8, ground + 10, self.width() - 16, 34 * scale), Qt.AlignmentFlag.AlignCenter, text)
+        font.setPixelSize(round(20 * scale))
+        p.setFont(font)
+        if p.fontMetrics().horizontalAdvance(entry.name) > width:
+            font.setPixelSize(round(14 * scale))
+            p.setFont(font)
+        top += 19 * scale
+        draw_lines(p, entry.name, QRectF(16, top, width, bottom - top), 2)
         p.setOpacity(1)
 
     def _draw_remark(self, p: QPainter, scale: float, ground: float) -> None:
@@ -201,8 +212,7 @@ class EggView(QWidget):
         p.setPen(QColor(230, 222, 200, 150))
         p.translate(self.width() / 2, ground + 30 * scale)
         p.rotate(-2.5)
-        p.drawText(QRectF(-self.width() / 2 + 8, -12 * scale, self.width() - 16, 26 * scale),
-                   Qt.AlignmentFlag.AlignCenter, self.remark)
+        draw_lines(p, self.remark, QRectF(-self.width() / 2 + 16, -10 * scale, self.width() - 32, 26 * scale), 1)
         p.restore()
 
     def _draw_spectrum(self, p: QPainter, area: QRectF) -> None:

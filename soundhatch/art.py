@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPixmap
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QImageReader, QLinearGradient, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 from .model import HERE, Entry
@@ -13,6 +14,7 @@ ART = HERE / "assets" / "art"
 PLACEHOLDER = HERE / "assets" / "placeholder"
 TITLE_SIZE = (1280, 670)
 MOTIF_SIZE = (640, 640)
+SILHOUETTE = QColor("#11151c")
 
 
 def _title_placeholder(entry: Entry) -> QImage:
@@ -55,21 +57,41 @@ def _motif_placeholder(entry: Entry) -> QImage:
     return image
 
 
-@lru_cache(maxsize=None)
-def picture(entry: Entry) -> QPixmap:
+def _file(entry: Entry) -> Path | None:
     for suffix in (".png", ".jpg", ".jpeg", ".webp"):
-        image = QImage(str(ART / (entry.id + suffix)))
-        if not image.isNull():
-            return QPixmap.fromImage(image)
-    make = _title_placeholder if entry.kind == "title" else _motif_placeholder
-    return QPixmap.fromImage(make(entry))
+        path = ART / (entry.id + suffix)
+        if path.exists() and QImageReader(str(path)).canRead():
+            return path
+    return None
+
+
+def _image(entry: Entry) -> QImage:
+    path = _file(entry)
+    image = QImage(str(path)) if path else QImage()
+    if image.isNull():
+        image = _title_placeholder(entry) if entry.kind == "title" else _motif_placeholder(entry)
+    return image
+
+
+@lru_cache(maxsize=6)  # 原寸は大きいので、最近使ったものだけ持つ
+def picture(entry: Entry) -> QPixmap:
+    return QPixmap.fromImage(_image(entry))
 
 
 @lru_cache(maxsize=None)
-def silhouette(entry: Entry) -> QPixmap:
-    pixmap = QPixmap(picture(entry))
-    p = QPainter(pixmap)
-    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-    p.fillRect(pixmap.rect(), QColor("#11151c"))
-    p.end()
+def thumbnail(entry: Entry, found: bool, box: QSize) -> QPixmap:
+    """一覧用の小さい絵。未発見ならシルエットにする。"""
+    keep, smooth = Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+    path = _file(entry)
+    if not found and entry.kind == "title":  # 影は四角なので、絵を読み込まず大きさだけ使う
+        size = QImageReader(str(path)).size() if path else QSize(*TITLE_SIZE)
+        pixmap = QPixmap(size.scaled(box, keep))
+        pixmap.fill(SILHOUETTE)
+        return pixmap
+    pixmap = QPixmap.fromImage(_image(entry).scaled(box, keep, smooth))
+    if not found:
+        p = QPainter(pixmap)
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+        p.fillRect(pixmap.rect(), SILHOUETTE)
+        p.end()
     return pixmap

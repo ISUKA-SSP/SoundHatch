@@ -1,0 +1,280 @@
+{
+ "version": 1,
+ "egg": {
+  "progress": 0.42,
+  "seconds": 80,
+  "bands": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "impact": 0.0,
+  "last_impact_low": false,
+  "tracks": [
+   {
+    "title": "三曲目",
+    "artist": "",
+    "album": "",
+    "path": "",
+    "seconds": 80.0
+   }
+  ],
+  "seed": 11
+ },
+ "hatches": [
+  {
+   "entry_id": "profile",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "（仮）低音が多めだった。",
+   "remark": "（仮）なぜ私がステラ&シリカなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "karaage",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "（仮）低音が多めだった。",
+   "remark": "（仮）なぜ私が唐揚げなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "karaage-bomber",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "（仮）低音が多めだった。",
+   "remark": "（仮）なぜ私が艦上強襲鶏なのか",
+   "seen": true
+  },
+  {
+   "entry_id": "coffee-maker",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "（仮）低音が多めだった。",
+   "remark": "（仮）なぜ私がコーヒーメーカーなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "natto-mixer",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "（仮）低音が多めだった。",
+   "remark": "（仮）なぜ私が夢の納豆撹拌機なのか",
+   "seen": true
+  },
+  {
+   "entry_id": "home",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "（仮）低音が多めだった。",
+   "remark": "（仮）なぜ私がわが家なのか",
+   "seen": true
+  },
+  {
+   "entry_id": "dumbbell",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "なぜ私がダンベルなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "dumbbell",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "なぜ私がダンベルなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "dumbbell",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "なぜ私がダンベルなのか",
+   "seen": false
+  },
+  {
+   "entry_id": "cursor",
+   "at": "2026-12-26T15:00:16+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 100.0
+    },
+    {
+     "title": "二曲目.mp3",
+     "artist": "",
+     "album": "",
+     "path": "C:/Music/2.mp3",
+     "seconds": 75.5
+    }
+   ],
+   "excuse": "（仮）低音が多めだった。",
+   "remark": "（仮）なぜ私がカーソルなのか",
+   "seen": false
+  }
+ ],
+ "opened": [
+  "profile",
+  "karaage",
+  "karaage-bomber",
+  "coffee-maker",
+  "natto-mixer",
+  "home",
+  "dumbbell"
+ ]
+}

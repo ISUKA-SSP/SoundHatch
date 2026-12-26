@@ -1,18 +1,21 @@
 """実際のQtプレイヤーで音源を再生し、画面と保存までつなげて確かめる。"""
 import os
+import shutil
 import time
 import wave
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEventLoop, QPoint, QPointF, Qt, QTimer
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QEventLoop, QObject, QPoint, QPointF, Qt, QTimer, QUrl, Slot
+from PySide6.QtGui import QDesktopServices, QImageReader, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from soundhatch import art
 from soundhatch.model import Track, load_catalog
 from soundhatch.player import Player
 from soundhatch.session import Session
@@ -81,6 +84,7 @@ def test_play_hatch_and_zukan(app, tmp_path):
     assert "NEW" in w.zukan_button.text()
     QTest.mouseClick(w.zukan_button, Qt.MouseButton.LeftButton)
     row = w.zukan.list.item(entry.no - 1)
+    w.zukan.list.scrollToItem(row)
     center = w.zukan.list.visualItemRect(row).center()
     QTest.mouseClick(w.zukan.list.viewport(), Qt.MouseButton.LeftButton, pos=center)
     assert w.zukan.currentIndex() == 1
@@ -163,3 +167,64 @@ def test_playlist_scrolls_by_pixel(app, tmp_path):
     wait(lambda: bar.value() == 144)
     assert len(seen) > 3 and seen == sorted(seen)
     w.close()
+
+
+class Browser(QObject):
+    """ブラウザの代わりに、開こうとしたURLを受け取る。"""
+
+    def __init__(self):
+        super().__init__()
+        self.opened = []
+
+    @Slot(QUrl)
+    def open(self, url):
+        self.opened.append(url.toString())
+
+
+def test_old_save_is_carried_over_and_links_open(app, tmp_path):
+    """8件だった頃の版が書いた保存データを、今の図鑑で開く。"""
+    shutil.copy(Path(__file__).parent / "data" / "save-8-entries.json", tmp_path / "save.json")
+    w = window_for(tmp_path, speed=1)
+    w.show()
+    state = w.session.state
+    assert not w.session.startup_message and state.egg.progress == 0.42
+    counts = {e.id: len(state.of(e.id)) for e in w.session.entries if state.of(e.id)}
+    assert counts == {"profile": 1, "karaage": 1, "karaage-bomber": 1, "coffee-maker": 1,
+                      "natto-mixer": 1, "home": 1, "dumbbell": 3, "cursor": 1}
+    assert [i for i in counts if state.is_new_kind(i)] == ["cursor"]
+    w.zukan_button.click()
+    assert w.zukan.count_label.text() == "発見 8 / 82"
+
+    browser = Browser()
+    QDesktopServices.setUrlHandler("https", browser, "open")
+    try:
+        for entry in w.session.entries:
+            if not state.of(entry.id):
+                continue
+            item = w.zukan.list.item(entry.no - 1)
+            w.zukan.list.scrollToItem(item)
+            QTest.mouseClick(w.zukan.list.viewport(), Qt.MouseButton.LeftButton,
+                             pos=w.zukan.list.visualItemRect(item).center())
+            detail = w.zukan.detail
+            assert w.zukan.currentIndex() == 1 and detail.entry == entry
+            assert detail.title.text().endswith(entry.name)
+            assert "2. 二曲目.mp3" in detail.tracks.text()
+            QTest.mouseClick(detail.link, Qt.MouseButton.LeftButton)
+            assert browser.opened[-1] == entry.url
+            detail.back_button.click()
+        assert len(browser.opened) == 8
+        for entry in w.session.entries:  # 残りの項目もリンク先が正しい
+            w.zukan.detail.entry = entry
+            w.zukan.detail._open_link()
+            assert not entry.url or browser.opened[-1] == entry.url
+    finally:
+        QDesktopServices.unsetUrlHandler("https")
+    w.close()
+    assert len(Store(tmp_path).load()[0].hatches) == 10
+
+
+def test_every_entry_has_readable_art(app):
+    for entry in load_catalog():
+        path = art._file(entry)
+        assert (path is None) == (entry.id == "cursor"), entry.id
+        assert path is None or QImageReader(str(path)).size().width() >= 300

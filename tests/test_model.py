@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from soundhatch.analysis import FRAME, SAMPLE_RATE, Analyzer
-from soundhatch.model import (Egg, Entry, State, Track, draw, load_catalog, load_texts, make_hatch)
+from soundhatch.model import (COMPLETE, Egg, Entry, State, Track, draw, load_catalog, load_texts, make_hatch)
 from soundhatch.store import Store
 
 
@@ -66,10 +66,19 @@ def test_sudden_loudness_jumps_but_start_of_sound_does_not():
 def test_affinity_changes_odds_but_never_excludes():
     low, high = raise_egg(sine(70, 2)), raise_egg(sine(8000, 2))
     entries, rng = load_catalog(), random.Random(1)
-    a = Counter(draw(entries, low, rng).id for _ in range(4000))
-    b = Counter(draw(entries, high, rng).id for _ in range(4000))
+    a = Counter(draw(entries, low, rng).id for _ in range(20000))
+    b = Counter(draw(entries, high, rng).id for _ in range(20000))
     assert a["dumbbell"] > b["dumbbell"] * 1.8
-    assert set(a) == set(b) == {e.id for e in entries}
+    assert set(a) == set(b) == {e.id for e in entries if e.rarity != COMPLETE}
+
+
+def test_complete_reward_hatches_once_after_everything_else():
+    entries, rng = load_catalog(), random.Random(1)
+    (reward,) = [e for e in entries if e.rarity == COMPLETE]
+    others = {e.id for e in entries} - {reward.id}
+    assert draw(entries, Egg(), rng, others) == reward
+    for found in (others - {"cursor"}, others | {reward.id}):
+        assert all(draw(entries, Egg(), rng, found) != reward for _ in range(300))
 
 
 def test_rare_tier_is_drawn_first():
@@ -83,7 +92,7 @@ def test_rare_tier_is_drawn_first():
 
 def test_save_roundtrip_and_broken_file(tmp_path):
     store = Store(tmp_path)
-    entry, egg = load_catalog()[6], raise_egg(beat(3))
+    entry, egg = next(e for e in load_catalog() if e.id == "dumbbell"), raise_egg(beat(3))
     state = State(egg=egg)
     state.hatches.append(make_hatch(entry, egg, load_texts(), random.Random(1)))
     store.save(state)
