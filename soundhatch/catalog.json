@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {"id": "profile", "kind": "title", "source": "プロフィール", "name": "ステラ&シリカ", "description": "", "url": "https://note.com/pure_bonobo9381", "rarity": "normal", "weight": 1, "affinity": "mid"},
+    {"id": "karaage", "kind": "title", "source": "唐揚げ", "name": "唐揚げ", "description": "", "url": "https://note.com/pure_bonobo9381/n/na97514094f2c", "rarity": "normal", "weight": 1, "affinity": "high"},
+    {"id": "karaage-bomber", "kind": "motif", "source": "唐揚げ / 爆撃機", "name": "艦上強襲鶏", "description": "敵意袋への急降下を想定した設計。艦上で運用する必要があるかは不明。", "url": "https://note.com/pure_bonobo9381/n/na97514094f2c", "rarity": "normal", "weight": 1, "affinity": "punch"},
+    {"id": "coffee-maker", "kind": "motif", "source": "GUIコーヒー / コーヒーメーカー", "name": "コーヒーメーカー", "description": "自動なのにやたら工数を要求する。", "url": "https://note.com/pure_bonobo9381/n/nab8d96a043b0", "rarity": "normal", "weight": 1, "affinity": "calm"},
+    {"id": "natto-mixer", "kind": "motif", "source": "納豆 / 撹拌機", "name": "夢の納豆撹拌機", "description": "夏の仕事を失ったかき氷機。現存しているか調査が必要。", "url": "https://note.com/pure_bonobo9381/n/n4ee0311210c2", "rarity": "normal", "weight": 1, "affinity": "mid"},
+    {"id": "home", "kind": "title", "source": "わが家", "name": "わが家", "description": "", "url": "https://note.com/pure_bonobo9381/n/need840cbabe4", "rarity": "normal", "weight": 1, "affinity": "calm"},
+    {"id": "dumbbell", "kind": "motif", "source": "わが家 / ダンベル", "name": "ダンベル", "description": "ただ上下させるだけの純粋な質量。部屋の隅で静かに待っている。", "url": "https://note.com/pure_bonobo9381/n/need840cbabe4", "rarity": "normal", "weight": 1, "affinity": "low"},
+    {"id": "cursor", "kind": "motif", "source": "カーソル / カーソル", "name": "カーソル", "description": "待たされている間だけ砂時計や円に擬態する。", "url": "https://note.com/pure_bonobo9381/n/n834cc6e12da6", "rarity": "normal", "weight": 1, "affinity": "high"}
+  ]
+}
