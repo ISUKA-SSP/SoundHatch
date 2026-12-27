@@ -3,12 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtMultimedia import QAudio, QMediaPlayer
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPushButton, QSlider, QStackedWidget, QStyle,
-                               QStyleOptionSlider, QVBoxLayout, QWidget)
+                               QStyledItemDelegate,
+                               QStyleOptionSlider, QStyleOptionViewItem, QVBoxLayout, QWidget)
 
 from .egg_view import EggView
 from .model import HERE
@@ -54,6 +55,32 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 """
 
 
+class TrackDelegate(QStyledItemDelegate):
+    """左端に今の並び順の番号、その右に曲名とアーティスト名を描く。"""
+
+    def paint(self, p, option, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text, opt.text = index.data(), ""  # opt.text は改行が別の文字に置き換わっている
+        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, p, opt.widget)
+        metrics = opt.fontMetrics
+        area = opt.rect.adjusted(8, 8, -8, -8)
+        number = metrics.horizontalAdvance("0" * max(2, len(str(index.model().rowCount()))))
+        p.save()
+        p.setFont(opt.font)
+        p.setPen(opt.palette.color(QPalette.ColorRole.Text))
+        for i, line in enumerate(text.split("\n")):
+            top = area.top() + i * metrics.height()
+            left = area.left() + number + 12
+            width = area.right() - left
+            p.drawText(QRect(left, top, width, metrics.height()), Qt.AlignmentFlag.AlignVCenter,
+                       metrics.elidedText(line, Qt.TextElideMode.ElideRight, width))
+        p.setPen(QColor("#a5b1c2"))
+        p.drawText(QRect(area.left(), area.top(), number, metrics.height()),
+                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, str(index.row() + 1))
+        p.restore()
+
+
 class ClickSlider(QSlider):
     """つまみ以外の場所を押しても、その位置へ移動してそのままドラッグできる。"""
 
@@ -81,6 +108,9 @@ class MainWindow(QMainWindow):
 
         self.egg = EggView()
         self.playlist = SmoothList(objectName="playlist")
+        self.playlist.setItemDelegate(TrackDelegate(self.playlist))
+        self.playlist.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.selection = QLabel(objectName="muted")
         self.hint = QLabel("ここに音楽ファイルやフォルダをドロップ", objectName="muted")
         self.add_button = QPushButton("曲を追加", clicked=self._choose_files)
         self.remove_button = QPushButton("リストから外す", clicked=self._remove_selected)
@@ -89,6 +119,7 @@ class MainWindow(QMainWindow):
         self.list_button = QPushButton("一覧に戻る", clicked=self.zukan.show_list)
 
         side = QVBoxLayout()
+        side.addWidget(self.selection)
         side.addWidget(self.hint)
         side.addWidget(self.playlist)
         edit = QHBoxLayout()
@@ -144,6 +175,10 @@ class MainWindow(QMainWindow):
         layout.addLayout(controls)
         self.setCentralWidget(root)
 
+        self.playlist.itemSelectionChanged.connect(self._show_selection)
+        self.playlist.model().rowsInserted.connect(self._show_selection)
+        self.playlist.model().rowsRemoved.connect(self._show_selection)
+        self._show_selection()
         self.playlist.itemActivated.connect(lambda item: player.play_at(self.playlist.row(item)))
         QShortcut(QKeySequence(Qt.Key.Key_Delete), self.playlist, self._remove_selected,
                   context=Qt.ShortcutContext.WidgetShortcut)
@@ -191,8 +226,17 @@ class MainWindow(QMainWindow):
         if files:
             self.add_paths([Path(f) for f in files])
 
+    def _selected_row(self) -> int:
+        rows = self.playlist.selectedIndexes()
+        return rows[0].row() if rows else -1
+
+    def _show_selection(self) -> None:
+        """再生中の曲ではなく、一覧で選んでいる曲の番号を出す。"""
+        row = self._selected_row()
+        self.selection.setText(f"選択中 {row + 1 if row >= 0 else '—'} / {self.playlist.count()}")
+
     def _remove_selected(self) -> None:
-        row = self.playlist.currentRow()
+        row = self._selected_row()
         if row >= 0:
             self.playlist.takeItem(row)
             self.player.remove(row)

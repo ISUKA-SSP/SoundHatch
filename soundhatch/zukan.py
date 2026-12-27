@@ -103,6 +103,8 @@ class Detail(QWidget):
         self.entry: Entry | None = None
         self.position = 0
         self.picture = Picture()
+        self.previous_entry = QPushButton("◁", clicked=lambda: self._go(-1))
+        self.next_entry = QPushButton("▷", clicked=lambda: self._go(1))
         self.title, self.description = text_label("heading"), text_label()
         self.kind = text_label("muted")
         self.title.linkActivated.connect(self._open_link)
@@ -116,14 +118,19 @@ class Detail(QWidget):
         self.meta, self.excuse, self.remark, self.tracks = (
             text_label("muted"), text_label("excuse"), text_label("remark"), text_label())
 
+        viewer = QHBoxLayout()
+        viewer.addWidget(self.previous_entry)
+        viewer.addWidget(self.picture, 1)
+        viewer.addWidget(self.next_entry)
         switch = QHBoxLayout()
+        switch.addWidget(QLabel("孵化履歴"))
         for widget in (self.older, self.counter, self.newer, self.record_new):
             switch.addWidget(widget)
         switch.addStretch()
         body = QWidget()
         inner = QVBoxLayout(body)
         inner.setSpacing(10)
-        inner.addWidget(self.picture)
+        inner.addLayout(viewer)
         inner.addWidget(self.title)
         inner.addWidget(self.kind)
         inner.addWidget(self.description)
@@ -152,6 +159,7 @@ class Detail(QWidget):
         self.description.setText(entry.description)
         self.description.setVisible(bool(entry.description))
         self.session.open_kind(entry.id)
+        self._update_neighbors()
         self._show_record()
         self.scroll.verticalScrollBar().setValue(0)
 
@@ -173,7 +181,30 @@ class Detail(QWidget):
     def refresh_count(self) -> None:
         """開いている間に同じ種類が孵ったら、見ている回はそのままで総数だけ増やす。"""
         if self.entry:
+            self._update_neighbors()
             self._update_switch(len(self.session.state.of(self.entry.id)))
+
+    def _neighbor(self, step: int) -> Entry | None:
+        """図鑑の並び順で、隣の発見済みの項目。未発見は飛ばす。"""
+        entries, found = self.session.entries, self.session.found()
+        i = entries.index(self.entry) + step
+        while 0 <= i < len(entries):
+            if entries[i].id in found:
+                return entries[i]
+            i += step
+        return None
+
+    def _update_neighbors(self) -> None:
+        for button, step, word in ((self.previous_entry, -1, "前"), (self.next_entry, 1, "次")):
+            entry = self._neighbor(step)
+            button.setEnabled(entry is not None)
+            button.setToolTip(f"{word}の発見済み項目：{entry.label}" if entry else f"{word}の発見済み項目はありません")
+            button.setAccessibleName(f"{word}の発見済み項目")
+
+    def _go(self, step: int) -> None:
+        entry = self._neighbor(step)
+        if entry:
+            self.open(entry)
 
     def _move(self, step: int) -> None:
         self.position += step

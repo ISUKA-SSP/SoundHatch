@@ -461,3 +461,76 @@ def test_detail_shows_rarity_and_category(app, tmp_path):
         w.zukan.detail.open(w.session.by_id[entry_id])
         assert w.zukan.detail.kind.text() == text and w.zukan.detail.kind.isHidden() == (not text)
     w.close()
+
+
+def test_playlist_numbers_follow_selection_not_playback(app, tmp_path):
+    files = [write_wav(tmp_path / f"{n}.wav", 3, 440) for n in "abc"]
+    w = window_for(tmp_path / "data", speed=1)
+    assert w.selection.text() == "選択中 — / 0"
+    w.show()
+    w.add_paths(files)
+    assert w.selection.text() == "選択中 — / 3"
+    w.playlist.setFocus()
+    w._remove_selected()  # 選択していなければ何も外さない
+    assert w.playlist.count() == 3
+
+    def click(row, modifier=Qt.KeyboardModifier.NoModifier):
+        QTest.mouseClick(w.playlist.viewport(), Qt.MouseButton.LeftButton, modifier,
+                         w.playlist.visualItemRect(w.playlist.item(row)).center())
+
+    click(2)
+    assert w.selection.text() == "選択中 3 / 3"
+    w.player.play_at(0)  # 再生中の曲が違っても、選択に合わせる
+    w.player.next()
+    assert w.player.index == 1 and w.selection.text() == "選択中 3 / 3"
+    w.playlist.setCurrentRow(0)
+    w.remove_button.click()
+    row = w.playlist.selectedIndexes()[0].row()
+    assert w.selection.text() == f"選択中 {row + 1} / 2"
+    assert w.player.index == 0
+    w.playlist.clearSelection()
+    assert w.selection.text() == "選択中 — / 2"
+    w.close()
+
+
+def test_detail_moves_between_found_entries(app, tmp_path):
+    w = window_for(tmp_path, speed=1)
+    s, detail = w.session, w.zukan.detail
+    w.show()
+
+    def find(entry_id):
+        s.state.hatches.append(Hatch(entry_id, "2026-12-27T00:00:00+09:00", 1, [Track("曲")], entry_id, ""))
+        w.zukan.refresh()
+
+    for entry_id in ("dumbbell", "monkey", "dumbbell", "effective-kyomu"):  # 発見した順とNo.順は違う
+        find(entry_id)
+    w._toggle_zukan()
+    click_tile(w, "monkey")
+    assert not detail.previous_entry.isEnabled() and detail.next_entry.isEnabled()
+    QTest.mouseClick(detail.next_entry, Qt.MouseButton.LeftButton)
+    assert detail.entry.id == "dumbbell" and detail.counter.text() == "2/2"
+    assert not s.state.is_new_kind("dumbbell")  # 移動して開いた項目のNEWも消える
+    detail.older.click()  # 履歴の切り替えは同じ項目の中だけ
+    assert detail.entry.id == "dumbbell" and detail.counter.text() == "1/2"
+    detail.next_entry.click()
+    assert detail.entry.id == "effective-kyomu" and not detail.next_entry.isEnabled()
+    find("natto-10000")  # 開いている間に見つかれば、移動できるようになる
+    assert detail.next_entry.isEnabled()
+    detail.next_entry.click()
+    assert detail.entry.id == "natto-10000" and not detail.next_entry.isEnabled()
+    detail.previous_entry.click()
+    detail.previous_entry.click()
+    detail.previous_entry.click()
+    assert detail.entry.id == "monkey"
+
+    left, picture, right = (x.geometry() for x in (detail.previous_entry, detail.picture, detail.next_entry))
+    assert left.right() < picture.left() and picture.right() < right.left()
+    w.close()
+
+
+def test_detail_with_single_entry_has_nowhere_to_go(app, tmp_path):
+    w = window_for(tmp_path, speed=1)
+    w.session.state.hatches.append(Hatch("cursor", "2026-12-27T00:00:00+09:00", 1, [], "", ""))
+    w.zukan.detail.open(w.session.by_id["cursor"])
+    assert not w.zukan.detail.previous_entry.isEnabled() and not w.zukan.detail.next_entry.isEnabled()
+    w.close()
