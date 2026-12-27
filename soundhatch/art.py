@@ -14,7 +14,8 @@ ART = HERE / "assets" / "art"
 PLACEHOLDER = HERE / "assets" / "placeholder"
 TITLE_SIZE = (1280, 670)
 MOTIF_SIZE = (640, 640)
-SILHOUETTE = QColor("#11151c")
+SILHOUETTE = QColor("#11111a")
+THUMBNAIL_MAX = 440
 
 
 def _title_placeholder(entry: Entry) -> QImage:
@@ -79,6 +80,15 @@ def picture(entry: Entry) -> QPixmap:
 
 
 @lru_cache(maxsize=None)
+def _small(entry: Entry) -> QImage:
+    """一覧用に縮めた元絵。ウィンドウの幅を変えるたびにファイルを読み直さないように持つ。"""
+    image = _image(entry)
+    side = min(THUMBNAIL_MAX, max(image.width(), image.height()))
+    return image.scaled(QSize(side, side), Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation)
+
+
+@lru_cache(maxsize=256)
 def thumbnail(entry: Entry, found: bool, box: QSize) -> QPixmap:
     """一覧用の小さい絵。未発見ならシルエットにする。"""
     keep, smooth = Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
@@ -88,7 +98,7 @@ def thumbnail(entry: Entry, found: bool, box: QSize) -> QPixmap:
         pixmap = QPixmap(size.scaled(box, keep))
         pixmap.fill(SILHOUETTE)
         return pixmap
-    pixmap = QPixmap.fromImage(_image(entry).scaled(box, keep, smooth))
+    pixmap = QPixmap.fromImage(_small(entry).scaled(box, keep, smooth))
     if not found:
         p = QPainter(pixmap)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)

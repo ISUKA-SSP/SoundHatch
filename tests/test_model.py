@@ -287,3 +287,26 @@ def test_rarity_without_the_category_is_an_ordinary_draw():
     pair = Egg(parents=["mug", "coffee-maker"])
     assert chances(entries, pair, "R") == chances(entries, Egg(), "R")
     assert chances(entries, pair, "N") != chances(entries, Egg(), "N")
+
+
+COMMON_REMARKS = {
+    "外に出たら、もう見出しがついていた。",
+    "私が孵ったところから先は、本文にあります。",
+    "一枚に収まるように生まれました。",
+    "余白があったので、ここにいます。",
+}
+
+
+def test_remarks_are_dedicated_or_common():
+    texts, rng = load_texts(), random.Random(1)
+    dedicated = 0
+    for entry in load_catalog():
+        seen = {make_hatch(entry, Egg(), texts, rng).remark for _ in range(100)}
+        if entry.kind == "title":  # 記事枠は表が空欄なので、共通の4本から
+            assert seen == COMMON_REMARKS, entry.id
+        elif entry.id in ("vincent", "effective-kyomu"):  # 表が空欄の個別枠は仮の文のまま
+            assert seen == {f"（仮）なぜ私が{entry.name}なのか"}
+        else:
+            assert len(seen) == 1 and not seen & COMMON_REMARKS and "（仮）" not in seen.pop(), entry.id
+            dedicated += 1
+    assert dedicated == 39

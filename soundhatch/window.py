@@ -3,20 +3,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QShortcut
+from PySide6.QtCore import QPoint, QRect, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QShortcut
 from PySide6.QtMultimedia import QAudio, QMediaPlayer
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPushButton, QSlider, QStackedWidget, QStyle,
-                               QStyledItemDelegate,
-                               QStyleOptionSlider, QStyleOptionViewItem, QVBoxLayout, QWidget)
+                               QStyledItemDelegate, QStyleOptionSlider, QVBoxLayout, QWidget)
 
 from .egg_view import EggView
 from .model import HERE
 from .player import AUDIO_SUFFIXES, Player
 from .session import Session
-from .widgets import SmoothList
+from .widgets import (AMBER, CARD, CREAM, GLOW, INK, LINE, MUTED, NIGHT, SELECTED, ElidedLabel,
+                      SmoothList, number_font)
 from .zukan import Zukan, clock
+
 
 def icon(name: str) -> QIcon:
     return QIcon(str(HERE / "assets" / "icons" / f"{name}.svg"))
@@ -28,56 +29,100 @@ def set_symbol(button: QPushButton, name: str, meaning: str) -> None:
     button.setAccessibleName(meaning)
 
 
-STYLE = """
-QWidget { background: #232b37; color: #f1ece0; font-size: 14px; }
-QLabel { background: transparent; }
-QPushButton { background: #323d4e; border: 1px solid #465369; border-radius: 5px; padding: 7px 14px; }
-QPushButton:hover { background: #3d4a5e; }
-QPushButton:focus, QListWidget:focus { border-color: #f2b233; }
-QPushButton:disabled { color: #6f7b8d; background: #2a3341; }
-QPushButton#play { background: #f2b233; color: #241c0a; border-color: #f2b233; font-weight: bold; min-width: 72px; }
-QListWidget { border: 1px solid #3b4657; border-radius: 5px; outline: 0; }
-QListWidget#playlist::item { padding: 8px; }
-QListWidget#playlist::item:selected { background: #3b4860; color: #f1ece0; }
-QScrollArea { border: 0; }
-QLabel#heading { font-size: 22px; font-weight: bold; }
-QLabel#muted { color: #a5b1c2; }
-QLabel#excuse { font-size: 16px; }
-QLabel#remark { color: #d8cfb8; font-style: italic; }
-QLabel#quietNew { color: #f2b233; font-size: 12px; }
-QSlider { background: transparent; min-height: 24px; }
-QSlider::groove:horizontal { height: 4px; background: #465369; border-radius: 2px; }
-QSlider::sub-page:horizontal { background: #f2b233; border-radius: 2px; }
-QSlider::handle:horizontal { background: #f1ece0; width: 14px; margin: -5px 0; border-radius: 7px; }
-QScrollBar:vertical { background: transparent; width: 10px; }
-QScrollBar::handle:vertical { background: #4f5d74; border-radius: 5px; min-height: 30px; }
-QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: none; height: 0; }
+STYLE = f"""
+QWidget {{ color: {CREAM}; font-size: 14px; }}
+QMainWindow, QDialog, QStatusBar {{ background: {NIGHT}; }}
+QStatusBar {{ color: {MUTED}; }}
+QToolTip {{ background: {CARD}; color: {CREAM}; border: 1px solid {LINE}; }}
+QFrame#header {{ border: 0; border-bottom: 1px solid {LINE}; }}
+QFrame#card {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; }}
+QFrame#art {{ background: {GLOW}; border: 1px solid {LINE}; border-radius: 14px; }}
+QFrame#playerBar {{ background: {CARD}; border: 0; border-top: 1px solid {LINE}; }}
+QFrame#line {{ background: {LINE}; border: 0; }}
+QPushButton {{ background: {CARD}; border: 1px solid #3a3b4b; border-radius: 7px; padding: 7px 14px; }}
+QPushButton:hover {{ background: {SELECTED}; }}
+QPushButton:focus {{ border-color: #8d7650; }}
+QPushButton:checked {{ color: {AMBER}; border-color: {AMBER}; }}
+QPushButton:disabled {{ color: #5f5e6d; background: #1c1d2a; border-color: #2a2b38; }}
+QPushButton#play {{ background: {AMBER}; color: {INK}; border-color: {AMBER}; font-weight: bold; }}
+QPushButton#play:hover {{ background: #ffdb9b; }}
+QPushButton#play:focus {{ border-color: {CREAM}; }}
+QPushButton#play:disabled {{ color: #5f5e6d; background: #1c1d2a; border-color: #2a2b38; }}
+QPushButton#arrow {{ padding: 0; min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; }}
+QListWidget {{ background: transparent; border: 1px solid transparent; border-radius: 5px; outline: 0; }}
+QListWidget:focus {{ border-color: #4a4a5e; }}
+QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: 0; }}
+QLabel#brand {{ font-size: 18px; font-weight: bold; }}
+QLabel#section {{ font-size: 16px; font-weight: bold; }}
+QLabel#heading {{ font-size: 21px; font-weight: bold; }}
+QLabel#track {{ font-weight: bold; }}
+QLabel#muted, QLabel#small {{ color: {MUTED}; }}
+QLabel#small {{ font-size: 12px; }}
+QLabel#kind, QLabel#quietNew {{ color: {AMBER}; font-size: 12px; font-weight: bold; }}
+QSlider {{ background: transparent; min-height: 24px; }}
+QSlider::groove:horizontal {{ height: 4px; background: #454657; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {AMBER}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {CREAM}; width: 14px; margin: -5px 0; border-radius: 7px; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; }}
+QScrollBar::handle:vertical {{ background: #4b4c5e; border-radius: 5px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; height: 0; }}
 """
+PLAYING_ROLE = Qt.ItemDataRole.UserRole
 
 
 class TrackDelegate(QStyledItemDelegate):
-    """左端に今の並び順の番号、その右に曲名とアーティスト名を描く。"""
+    """左端に今の並び順の番号、その右に曲名とアーティスト名を描く。選択中の曲は琥珀色にする。"""
+
+    @staticmethod
+    def _fonts(base: QFont) -> tuple[QFont, QFont]:
+        title, artist = QFont(base), QFont(base)
+        title.setPixelSize(14)
+        title.setBold(True)
+        artist.setPixelSize(12)
+        return title, artist
+
+    def sizeHint(self, option, _index) -> QSize:
+        return QSize(0, sum(QFontMetrics(f).height() for f in self._fonts(option.font)) + 16)
 
     def paint(self, p, option, index) -> None:
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        text, opt.text = index.data(), ""  # opt.text は改行が別の文字に置き換わっている
-        opt.widget.style().drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, p, opt.widget)
-        metrics = opt.fontMetrics
-        area = opt.rect.adjusted(8, 8, -8, -8)
-        number = metrics.horizontalAdvance("0" * max(2, len(str(index.model().rowCount()))))
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        title, artist = self._fonts(option.font)
+        number = number_font(option.font, 12)
+        rect = option.rect.adjusted(0, 1, -4, -1)
         p.save()
-        p.setFont(opt.font)
-        p.setPen(opt.palette.color(QPalette.ColorRole.Text))
-        for i, line in enumerate(text.split("\n")):
-            top = area.top() + i * metrics.height()
-            left = area.left() + number + 12
-            width = area.right() - left
-            p.drawText(QRect(left, top, width, metrics.height()), Qt.AlignmentFlag.AlignVCenter,
-                       metrics.elidedText(line, Qt.TextElideMode.ElideRight, width))
-        p.setPen(QColor("#a5b1c2"))
-        p.drawText(QRect(area.left(), area.top(), number, metrics.height()),
-                   Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, str(index.row() + 1))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        if selected:
+            p.setBrush(QColor(AMBER))
+            p.drawRoundedRect(rect, 6, 6)
+            p.setBrush(QColor(SELECTED))
+            p.drawRoundedRect(rect.adjusted(3, 0, 0, 0), 5, 5)
+        elif option.state & QStyle.StateFlag.State_MouseOver:
+            p.setBrush(QColor(255, 255, 255, 10))
+            p.drawRoundedRect(rect, 6, 6)
+        digits = max(2, len(str(index.model().rowCount())))
+        left = rect.left() + 10
+        width = QFontMetrics(number).horizontalAdvance("0" * digits)
+        line = QRect(left, rect.top() + 7, width, QFontMetrics(title).height())
+        middle = Qt.AlignmentFlag.AlignVCenter
+        p.setFont(number)
+        p.setPen(QColor(MUTED))
+        p.drawText(line, middle | Qt.AlignmentFlag.AlignRight, f"{index.row() + 1:0{digits}d}")
+        line.setLeft(left + width + 12)
+        line.setRight(rect.right() - 8)
+        if index.data(PLAYING_ROLE):  # 選択とは別に、再生中の曲の右端に印を付ける
+            x, y = rect.right() - 16, rect.center().y() + 1
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(CREAM))
+            p.drawPolygon([QPoint(x, y - 5), QPoint(x, y + 5), QPoint(x + 8, y)])
+            line.setRight(x - 8)
+        for text, font, color in zip(index.data().split("\n"), (title, artist), (AMBER if selected else CREAM, MUTED)):
+            metrics = QFontMetrics(font)
+            line.setHeight(metrics.height())
+            p.setFont(font)
+            p.setPen(QColor(color))
+            p.drawText(line, middle, metrics.elidedText(text, Qt.TextElideMode.ElideRight, line.width()))
+            line.translate(0, metrics.height())
         p.restore()
 
 
@@ -104,75 +149,107 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("SoundHatch")
         self.setStyleSheet(STYLE)
         self.setAcceptDrops(True)
-        self.resize(900, 680)
+        self.setWindowIcon(icon("egg"))
+        self.resize(940, 660)
 
         self.egg = EggView()
         self.playlist = SmoothList(objectName="playlist")
         self.playlist.setItemDelegate(TrackDelegate(self.playlist))
+        self.playlist.setMouseTracking(True)
         self.playlist.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.selection = QLabel(objectName="muted")
-        self.hint = QLabel("ここに音楽ファイルやフォルダをドロップ", objectName="muted")
+        self.hint = QLabel("ここに音楽ファイルやフォルダをドロップ", objectName="muted", wordWrap=True)
         self.add_button = QPushButton("曲を追加", clicked=self._choose_files)
         self.remove_button = QPushButton("リストから外す", clicked=self._remove_selected)
-        self.zukan_button = QPushButton(clicked=self._toggle_zukan)
         self.zukan = Zukan(session)
-        self.list_button = QPushButton("一覧に戻る", clicked=self.zukan.show_list)
+        self.zukan.detail.egg_button.clicked.connect(self._show_egg)
 
-        side = QVBoxLayout()
-        side.addWidget(self.selection)
+        # 上: 名前と画面の切り替え
+        header = QFrame(objectName="header")
+        top = QHBoxLayout(header)
+        top.setContentsMargins(18, 10, 18, 10)
+        mark = QLabel()
+        mark.setPixmap(icon("egg").pixmap(20, 20))
+        self.egg_tab = QPushButton("卵", checkable=True, clicked=self._show_egg)
+        self.zukan_tab = QPushButton("図鑑", checkable=True, clicked=self._show_zukan)
+        top.addWidget(mark)
+        top.addWidget(QLabel("SoundHatch", objectName="brand"))
+        top.addStretch()
+        top.addWidget(self.egg_tab)
+        top.addWidget(self.zukan_tab)
+
+        # 中: 卵と曲リスト、または図鑑
+        card = QFrame(objectName="card")
+        side = QVBoxLayout(card)
+        side.setContentsMargins(14, 14, 10, 14)
+        title = QHBoxLayout()
+        title.addWidget(QLabel("曲リスト", objectName="section"))
+        title.addStretch()
+        title.addWidget(self.selection)
+        side.addLayout(title)
         side.addWidget(self.hint)
-        side.addWidget(self.playlist)
+        side.addWidget(self.playlist, 1)
         edit = QHBoxLayout()
         edit.addWidget(self.add_button)
         edit.addWidget(self.remove_button)
+        edit.addStretch()
         side.addLayout(edit)
         listening = QWidget()
         row = QHBoxLayout(listening)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.egg, 3)
-        row.addLayout(side, 2)
+        row.setContentsMargins(18, 16, 18, 16)
+        row.setSpacing(14)
+        row.addWidget(self.egg, 10)
+        row.addWidget(card, 7)
         self.pages = QStackedWidget()
         self.pages.addWidget(listening)
         self.pages.addWidget(self.zukan)
 
-        self.now = QLabel("曲を追加してください")
-        self.now.setTextFormat(Qt.TextFormat.PlainText)
-        self.now.setMinimumWidth(1)
+        # 下: 全画面で共通の再生操作
+        self.now = ElidedLabel("曲を追加してください", objectName="track")
+        self.now_sub = ElidedLabel(objectName="small")
         self.position = ClickSlider(Qt.Orientation.Horizontal)
         self.position.setAccessibleName("再生位置")
         self.position.setEnabled(False)
-        self.time = QLabel("0:00 / 0:00", objectName="muted")
+        self.elapsed = QLabel("0:00", objectName="small")
+        self.total = QLabel("0:00", objectName="small")
         self.previous_button = QPushButton(clicked=player.previous)
         self.play_button = QPushButton(objectName="play", clicked=self._toggle_play)
         self.next_button = QPushButton(clicked=player.next)
         self.volume = ClickSlider(Qt.Orientation.Horizontal)
         self.volume.setAccessibleName("音量")
         self.volume.setRange(0, 100)
-        self.volume.setFixedWidth(130)
-
-        seek = QHBoxLayout()
-        seek.addWidget(self.position)
-        seek.addWidget(self.time)
-        controls = QHBoxLayout()
+        self.volume.setFixedWidth(90)
         set_symbol(self.previous_button, "previous", "前の曲（3秒以上再生していたら曲の先頭へ）")
         set_symbol(self.play_button, "play", "再生")
         set_symbol(self.next_button, "next", "次の曲")
+
+        bar = QFrame(objectName="playerBar")
+        controls = QHBoxLayout(bar)
+        controls.setContentsMargins(18, 12, 18, 12)
+        info = QVBoxLayout()
+        info.setSpacing(2)
+        info.addWidget(self.now)
+        info.addWidget(self.now_sub)
+        controls.addLayout(info, 4)
+        controls.addSpacing(8)
         for button in (self.previous_button, self.play_button, self.next_button):
             button.setIconSize(QSize(20, 20))
             controls.addWidget(button)
         controls.addSpacing(12)
-        controls.addWidget(QLabel("音量", objectName="muted"))
+        controls.addWidget(self.elapsed)
+        controls.addWidget(self.position, 5)
+        controls.addWidget(self.total)
+        controls.addSpacing(12)
+        controls.addWidget(QLabel("音量", objectName="small"))
         controls.addWidget(self.volume)
-        controls.addStretch()
-        controls.addWidget(self.list_button)
-        controls.addWidget(self.zukan_button)
 
         root = QWidget()
         layout = QVBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(header)
         layout.addWidget(self.pages, 1)
-        layout.addWidget(self.now)
-        layout.addLayout(seek)
-        layout.addLayout(controls)
+        layout.addWidget(bar)
         self.setCentralWidget(root)
 
         self.playlist.itemSelectionChanged.connect(self._show_selection)
@@ -199,12 +276,11 @@ class MainWindow(QMainWindow):
         session.hatched.connect(self._on_hatched)
         session.next_egg.connect(self._on_next_egg)
         self.zukan.fuse_requested.connect(self._fuse)
-        self.zukan.currentChanged.connect(self._update_zukan_button)
 
         if session.state.hatches:
             self.egg.remark = session.state.hatches[-1].remark
         self._sync_egg()
-        self._update_zukan_button()
+        self._show_egg()
         if session.startup_message:
             self._notify(session.startup_message, 0)
 
@@ -216,7 +292,7 @@ class MainWindow(QMainWindow):
         self.hint.setVisible(not self.player.tracks)
         if added:
             if self.player.index < 0:
-                self.now.setText("再生を押すと卵を育て始めます")
+                self.now.set_full("再生を押すと卵を育て始めます")
         else:
             self._notify("追加できる音楽ファイルがありませんでした")
 
@@ -284,7 +360,8 @@ class MainWindow(QMainWindow):
         self._show_time(self.player.media.position())
 
     def _show_time(self, ms: int) -> None:
-        self.time.setText(f"{clock(ms / 1000)} / {clock(self.player.media.duration() / 1000)}")
+        self.elapsed.setText(clock(ms / 1000))
+        self.total.setText(clock(self.player.media.duration() / 1000))
 
     def _on_state(self, state: QMediaPlayer.PlaybackState) -> None:
         playing = state == QMediaPlayer.PlaybackState.PlayingState
@@ -294,16 +371,14 @@ class MainWindow(QMainWindow):
 
     def _on_index(self, index: int) -> None:
         for i in range(self.playlist.count()):
-            item = self.playlist.item(i)
-            font = QFont(self.playlist.font())
-            font.setBold(i == index)
-            item.setFont(font)
-            item.setForeground(QColor("#f2b233" if i == index else "#f1ece0"))
+            self.playlist.item(i).setData(PLAYING_ROLE, i == index)
         if index >= 0:
             track = self.player.tracks[index]
-            self.now.setText("  /  ".join(t for t in (track.title, track.artist, track.album) if t))
+            self.now.set_full(track.title)
+            self.now_sub.set_full(" / ".join(t for t in (track.artist, track.album) if t) or "再生中の曲")
         else:
-            self.now.setText("曲を選んでください")
+            self.now.set_full("曲を選んでください")
+            self.now_sub.set_full("")
 
     # --- 卵と図鑑 ---
     def _sync_egg(self) -> None:
@@ -321,7 +396,7 @@ class MainWindow(QMainWindow):
     def _on_hatched(self, entry, hatch) -> None:
         self.egg.show_result(entry, hatch, len(self.session.state.of(entry.id)) == 1)
         self.zukan.refresh()
-        self._update_zukan_button()
+        self._update_tabs()
 
     def _fuse(self, first: str, second: str) -> None:
         cracked = not self.session.resting and self.egg.cracks.count > 0
@@ -330,28 +405,28 @@ class MainWindow(QMainWindow):
             self.egg.show_farewell()
         elif not self.session.resting:
             self._sync_egg()
-        self._toggle_zukan()  # 卵の画面へ
+        self._show_egg()
 
     def _on_next_egg(self) -> None:
         self.egg.clear_result()
         self._sync_egg()
 
-    def _update_zukan_button(self) -> None:
-        self.list_button.setVisible(self.pages.currentIndex() == 1 and self.zukan.currentIndex() == 1)
-        if self.pages.currentIndex() == 1:
-            self.zukan_button.setText("卵へ戻る")
-        else:
-            state = self.session.state
-            new = any(state.is_new_kind(e.id) for e in self.session.entries)
-            self.zukan_button.setText("図鑑  NEW" if new else "図鑑")
+    def _update_tabs(self) -> None:
+        on_zukan = self.pages.currentIndex() == 1
+        self.egg_tab.setChecked(not on_zukan)
+        self.zukan_tab.setChecked(on_zukan)
+        state = self.session.state
+        new = not on_zukan and any(state.is_new_kind(e.id) for e in self.session.entries)
+        self.zukan_tab.setText("図鑑  NEW" if new else "図鑑")
 
-    def _toggle_zukan(self) -> None:
-        if self.pages.currentIndex() == 0:
-            self.zukan.show_list()
-            self.pages.setCurrentIndex(1)
-        else:
-            self.pages.setCurrentIndex(0)
-        self._update_zukan_button()
+    def _show_egg(self) -> None:
+        self.pages.setCurrentIndex(0)
+        self._update_tabs()
+
+    def _show_zukan(self) -> None:
+        self.zukan.show_list()
+        self.pages.setCurrentIndex(1)
+        self._update_tabs()
 
     def _notify(self, text: str, ms: int = 8000) -> None:
         self.statusBar().showMessage(text, ms)

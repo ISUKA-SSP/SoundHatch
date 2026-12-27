@@ -13,10 +13,12 @@ from .analysis import BANDS, IMPACT_FULL_DB, IMPACT_RISE_DB, SILENCE_DB, Frame
 from .cracks import EGG, STROKES, CrackDisplay, make_strokes
 from .model import Entry, Hatch
 from .session import FAREWELL_MS, GOLD_SHELL, PLAIN_SHELL
-from .widgets import draw_lines
+from .widgets import AMBER, CREAM, GLOW, LINE, MUTED, NIGHT, draw_lines, wrap_lines
 
-BAR_COLORS = [QColor.fromHsv(round(20 + 52 * i / (BANDS - 1)), 170, 236) for i in range(BANDS)]
-METER_COLOR = QColor("#8fa3bf")
+BAR_COLORS = [QColor.fromHsv(round(38 - 6 * i / (BANDS - 1)), 132, round(255 - 125 * i / (BANDS - 1)))
+              for i in range(BANDS)]  # 低音ほど明るい琥珀色
+TOP = 30.0               # 上端の「育成中の卵」の分
+STAGE = 340.0            # 卵と、その下の一言に使う高さ（卵の座標で）
 HIT_COLOR = QColor("#ff6b4a")
 FLASH_MS = 350.0
 FAREWELL = "何かに生まれたい人生でした。"
@@ -121,25 +123,32 @@ class EggView(QWidget):
 
     def _layout(self) -> tuple[float, float, float]:
         """卵の拡大率、地面の高さ、卵の領域の下端（その下はスペクトラム）。"""
-        stage = self.height() - max(80.0, min(170.0, self.height() * 0.24))
-        scale = min(self.width() / 340, stage / 330)
-        return scale, (stage - 330 * scale) / 2 + 280 * scale, stage
+        stage = self.height() - max(84.0, min(150.0, self.height() * 0.22)) - 14
+        scale = min(self.width() / 340, (stage - TOP) / STAGE)
+        return scale, TOP + (stage - TOP - STAGE * scale) / 2 + 280 * scale, stage
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         width, height = self.width(), self.height()
-        glow = QRadialGradient(width / 2, height * 0.42, max(width, height) * 0.6)
-        glow.setColorAt(0, QColor("#3a4659"))
-        glow.setColorAt(1, QColor("#1f2631"))
-        p.fillRect(self.rect(), glow)
-
         scale, ground, stage = self._layout()
-        panel = height - stage
+        middle = QPointF(width / 2, ground - 124 * scale)
+        glow = QRadialGradient(middle, max(width, height) * 0.55)
+        glow.setColorAt(0, QColor(GLOW).lighter(118))
+        glow.setColorAt(0.5, QColor(GLOW))
+        glow.setColorAt(1, QColor("#212131"))
+        p.setPen(QColor(LINE))
+        p.setBrush(glow)
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 14, 14)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QColor(255, 255, 255, 18))
+        for radius in (122, 146):
+            p.drawEllipse(middle, radius * scale, radius * scale)
+        spectrum = QRectF(16, stage, width - 32, height - stage - 14)
+        self._draw_spectrum(p, spectrum)
         if self.farewell:
             self._draw_farewell(p, scale, ground)
-            self._draw_spectrum(p, QRectF(20, stage + 12, width - 40, panel - 24))
             return
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 70))
@@ -156,10 +165,8 @@ class EggView(QWidget):
             self._draw_egg(p)
             p.restore()
             if self.remark:
-                self._draw_remark(p, scale, ground)
-            if self.caption:
-                self._draw_caption(p)
-        self._draw_spectrum(p, QRectF(20, stage + 12, width - 40, panel - 24))
+                self._draw_remark(p, ground + 16 * scale, stage)
+            self._draw_caption(p)
 
     def _draw_farewell(self, p: QPainter, scale: float, ground: float) -> None:
         elapsed = self._now() - self._farewell_at
@@ -184,7 +191,7 @@ class EggView(QWidget):
         line.translate(self.width() / 2 - box.center().x(), ground - 45 * scale - box.center().y())
         p.save()
         p.setOpacity(max(0.0, min(1.0, (FAREWELL_MS - elapsed) / LINE_FADE_MS)))
-        outline = QPen(QColor("#232b37"), 5 * scale)
+        outline = QPen(QColor(GLOW), 5 * scale)
         outline.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         p.strokePath(line, outline)
         p.fillPath(line, QColor("#f1e9d4"))
@@ -194,8 +201,10 @@ class EggView(QWidget):
         font = QFont(self.font())
         font.setPixelSize(12)
         p.setFont(font)
-        p.setPen(QColor("#a5b1c2"))
-        draw_lines(p, self.caption, QRectF(12, 6, self.width() - 24, 18), 1)
+        p.setPen(QColor(MUTED))
+        area = QRectF(16, 10, self.width() - 32, 20)
+        text = p.fontMetrics().elidedText(self.caption or "育成中の卵", Qt.TextElideMode.ElideRight, int(area.width()))
+        p.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
 
     def _draw_egg(self, p: QPainter) -> None:
         shell = QRadialGradient(-34, -52, 210)
@@ -272,7 +281,7 @@ class EggView(QWidget):
         font.setBold(True)
         font.setPixelSize(round(13 * scale))
         p.setFont(font)
-        p.setPen(QColor("#f2b233"))
+        p.setPen(QColor(AMBER))
         top, width = ground + 8 * scale, self.width() - 32
         p.drawText(QRectF(16, top, width, 18 * scale), Qt.AlignmentFlag.AlignCenter,
                    entry.label + ("   NEW" if is_new else ""))
@@ -286,51 +295,53 @@ class EggView(QWidget):
         draw_lines(p, entry.name, QRectF(16, top, width, bottom - top), 2)
         p.setOpacity(1)
 
-    def _draw_remark(self, p: QPainter, scale: float, ground: float) -> None:
-        """前の卵が残した落書き。"""
-        p.save()
+    def _draw_remark(self, p: QPainter, top: float, bottom: float) -> None:
+        """前の卵が残した一言。長い文は2行にし、それでも入らなければ字を小さくする。"""
+        text, width = f"「{self.remark}」", self.width() - 40
         font = QFont(self.font())
-        font.setPixelSize(round(14 * scale))
-        font.setItalic(True)
+        for size in (14, 13, 12, 11):
+            font.setPixelSize(size)
+            if len(wrap_lines(text, font, width, 3)) <= 2:
+                break
         p.setFont(font)
-        p.setPen(QColor(230, 222, 200, 150))
-        p.translate(self.width() / 2, ground + 30 * scale)
-        p.rotate(-2.5)
-        draw_lines(p, self.remark, QRectF(-self.width() / 2 + 16, -10 * scale, self.width() - 32, 26 * scale), 1)
-        p.restore()
+        p.setPen(QColor("#c9c4cf"))
+        height = p.fontMetrics().height() * len(wrap_lines(text, font, width, 2))
+        draw_lines(p, text, QRectF(20, top + max(0.0, (bottom - top - height) / 2), width, height), 2)
 
-    def _draw_spectrum(self, p: QPainter, area: QRectF) -> None:
-        meter_w, gap = 40.0, 6.0
-        bars_w = min(area.width() - meter_w - 24, 460)
-        left = area.left() + (area.width() - bars_w - meter_w - 24) / 2
-        bar = (bars_w - gap * (BANDS - 1)) / BANDS
+    def _draw_spectrum(self, p: QPainter, panel: QRectF) -> None:
+        p.setPen(QColor(LINE))
+        p.setBrush(QColor(NIGHT))
+        p.drawRoundedRect(panel.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+        area = panel.adjusted(12, 10, -12, -12)
+        meter_w, gap = 72.0, 2.0
+        bar = (area.width() - meter_w - 16 - gap * (BANDS - 1)) / BANDS
         p.setPen(Qt.PenStyle.NoPen)
         for i, level in enumerate(self._levels):
             h = 3 + (area.height() - 3) * min(1.0, float(level) * 1.35)
             p.setBrush(BAR_COLORS[i])
-            p.drawRoundedRect(QRectF(left + i * (bar + gap), area.bottom() - h, bar, h), 2, 2)
-        self._draw_meter(p, QRectF(left + bars_w + 24, area.top(), meter_w, area.height()))
+            p.drawRoundedRect(QRectF(area.left() + i * (bar + gap), area.bottom() - h, bar, h), 2, 2)
+        self._draw_meter(p, QRectF(area.right() - meter_w, area.top(), meter_w, area.height()))
 
     def _draw_meter(self, p: QPainter, area: QRectF) -> None:
         """直近の平均からの音量上昇。線を越えると衝撃になり、色が変わる。"""
-        def height(db: float) -> float:  # 閾値の線が半分の高さに来る目盛り
-            return track.height() * min(1.0, db / IMPACT_FULL_DB) ** 0.5
+        track = QRectF(area.left(), area.bottom() - 10, area.width(), 10)
+
+        def width(db: float) -> float:  # 閾値の線が中ほどに来る目盛り
+            return track.width() * min(1.0, db / IMPACT_FULL_DB) ** 0.5
 
         flash = max(0.0, 1 - (self._now() - self._hit_at) / FLASH_MS)
-        track = QRectF(area.center().x() - 7, area.top(), 14, area.height() - 18)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 22))
+        p.setBrush(QColor(255, 255, 255, 26))
         p.drawRoundedRect(track, 3, 3)
-        h = height(self._rise)
-        p.setBrush(HIT_COLOR if flash > 0 else METER_COLOR)
-        p.drawRoundedRect(QRectF(track.left(), track.bottom() - h, track.width(), h), 3, 3)
-        y = track.bottom() - height(IMPACT_RISE_DB)
-        p.setPen(QPen(HIT_COLOR if flash > 0 else QColor("#f1ece0"), 2 + 2 * flash))
-        p.drawLine(QPointF(track.left() - 6, y), QPointF(track.right() + 6, y))
+        p.setBrush(HIT_COLOR if flash > 0 else QColor(AMBER))
+        p.drawRoundedRect(QRectF(track.left(), track.top(), width(self._rise), track.height()), 3, 3)
+        x = track.left() + width(IMPACT_RISE_DB)
+        p.setPen(QPen(HIT_COLOR if flash > 0 else QColor(CREAM), 2 + 2 * flash))
+        p.drawLine(QPointF(x, track.top() - 5), QPointF(x, track.bottom() + 3))
         font = QFont(self.font())
         font.setPixelSize(12)
         font.setBold(flash > 0)
         p.setFont(font)
-        p.setPen(HIT_COLOR if flash > 0 else QColor("#a5b1c2"))
-        p.drawText(QRectF(area.left(), area.bottom() - 14, area.width(), 16),
-                   Qt.AlignmentFlag.AlignCenter, "衝撃")
+        p.setPen(HIT_COLOR if flash > 0 else QColor(MUTED))
+        p.drawText(QRectF(track.left(), track.top() - 26, track.width(), 18),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "衝撃")

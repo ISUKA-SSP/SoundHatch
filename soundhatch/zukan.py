@@ -4,19 +4,23 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
-from PySide6.QtCore import QRect, QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidgetItem, QPushButton,
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap,
+                           QRadialGradient)
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate,
                                QVBoxLayout, QWidget)
 
 from . import art
 from .model import FUSION, GOLD, RARITY_WEIGHTS, Entry
 from .session import Session
-from .widgets import SmoothList
+from .widgets import AMBER, CARD, CREAM, GLOW, INK, LINE, MUTED, SmoothList, number_font
 
 ENTRY_ROLE = Qt.ItemDataRole.UserRole
-TILE = QSize(196, 176)
+TILE_WIDTH = 225         # カードの幅の目安。一覧の幅に合わせて列数を決め、余りは均等に広げる
+CAPTION = 38             # カードの下の、番号と名前の帯
+INSET = 8                # 絵のまわりの余白
+TITLE_RATIO = 670 / 1280  # noteのタイトル画像の縦横比。カードの絵の欄はこの形に合わせる
 
 
 def clock(seconds: float) -> str:
@@ -24,12 +28,19 @@ def clock(seconds: float) -> str:
     return f"{minutes}:{rest:02d}"
 
 
-def draw_fitted(p: QPainter, pixmap: QPixmap, box: QRect) -> None:
+def draw_fitted(p: QPainter, pixmap: QPixmap, box: QRect, radius: int = 0) -> None:
     size = pixmap.size().scaled(box.size(), Qt.AspectRatioMode.KeepAspectRatio)
     target = QRect(box.topLeft(), size)
     target.moveCenter(box.center())
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.save()
+    if radius:  # 四角いタイトル画像は角を丸める
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(target), radius, radius)
+        p.setClipPath(path, Qt.ClipOperation.IntersectClip)
     p.drawPixmap(target, pixmap)
+    p.restore()
 
 
 class TileDelegate(QStyledItemDelegate):
@@ -39,51 +50,95 @@ class TileDelegate(QStyledItemDelegate):
         self.picked: list[str] = []  # 配合に選んだ種類
 
     def sizeHint(self, _option, _index) -> QSize:
-        return TILE
+        return self.parent().gridSize()
 
     def paint(self, p: QPainter, option, index) -> None:
         entry: Entry = index.data(ENTRY_ROLE)
         state = self.session.state
         found = bool(state.of(entry.id))
-        rect = option.rect.adjusted(6, 6, -6, -6)
+        rect = option.rect.adjusted(5, 5, -5, -5)
         active = option.state & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_HasFocus)
+        picked = entry.id in self.picked
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        picked = entry.id in self.picked
-        p.setPen(QPen(QColor("#f2b233"), 3) if picked else QColor("#f2b233") if active and found else QColor("#3b4657"))
-        p.setBrush(QColor("#46402f") if picked else QColor("#2b3442"))
-        p.drawRoundedRect(rect, 6, 6)
-        box, ratio = rect.adjusted(12, 12, -12, -46), p.device().devicePixelRatioF()
-        draw_fitted(p, art.thumbnail(entry, found, box.size() * ratio), box)
-        font = QFont(option.font)
-        p.setFont(font)
-        p.setPen(QColor("#9aa7ba"))
-        p.drawText(rect.adjusted(12, 0, -12, -23), Qt.AlignmentFlag.AlignBottom, entry.label)
-        p.setPen(QColor("#f1ece0") if found else QColor("#7e8a9c"))
-        name = p.fontMetrics().elidedText(entry.name if found else "？？？",
-                                          Qt.TextElideMode.ElideRight, rect.width() - 24)
-        p.drawText(rect.adjusted(12, 0, -12, -6), Qt.AlignmentFlag.AlignBottom, name)
+        card = QPainterPath()
+        card.addRoundedRect(QRectF(rect), 10, 10)
+        view = rect.adjusted(0, 0, 0, -CAPTION)
+        glow = QRadialGradient(QRectF(view).center(), view.width() * 0.6)
+        glow.setColorAt(0, QColor(GLOW).lighter(125))
+        glow.setColorAt(1, QColor(GLOW).darker(108))
+        p.fillPath(card, glow)
+        p.save()
+        p.setClipPath(card)
+        p.fillRect(QRect(rect.left(), view.bottom() + 1, rect.width() + 1, CAPTION + 1),
+                   QColor("#4a3f33" if picked else CARD))
+        p.restore()
+        box = view.adjusted(INSET, INSET, -INSET, -INSET)
+        ratio = p.device().devicePixelRatioF()
+        draw_fitted(p, art.thumbnail(entry, found, box.size() * ratio), box, 6 if entry.kind == "title" else 0)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(AMBER), 3) if picked else QColor(AMBER) if active and found else QColor(LINE))
+        p.drawPath(card)
+
+        # 番号、レア度R、名前を1行に並べる
+        line = QRect(rect.left() + 10, view.bottom() + 1, rect.width() - 20, CAPTION)
+        rare = found and entry.rarity == "R"
+        number, name = number_font(option.font, 11), QFont(option.font)
+        number.setBold(rare)
+        name.setPixelSize(13)
+        text = entry.label + (" R" if rare else "")
+        p.setFont(number)
+        p.setPen(QColor(AMBER if rare else MUTED))
+        p.drawText(line, Qt.AlignmentFlag.AlignVCenter, text)
+        line.setLeft(line.left() + QFontMetrics(number).horizontalAdvance(text) + 7)
+        p.setFont(name)
+        p.setPen(QColor(CREAM if found else "#77758a"))
+        p.drawText(line, Qt.AlignmentFlag.AlignVCenter, QFontMetrics(name).elidedText(
+            entry.name if found else "？？？", Qt.TextElideMode.ElideRight, line.width()))
         if state.is_new_kind(entry.id):
-            font.setBold(True)
-            p.setFont(font)
+            name.setBold(True)
+            p.setFont(name)
             badge = QRect(rect.right() - 52, rect.top() + 6, 46, 22)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#f2b233"))
+            p.setBrush(QColor(AMBER))
             p.drawRoundedRect(badge, 4, 4)
-            p.setPen(QColor("#241c0a"))
+            p.setPen(QColor(INK))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, "NEW")
         p.restore()
+
+
+class CardList(SmoothList):
+    """幅に合わせて、カードの列数と大きさを決める一覧。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setViewMode(SmoothList.ViewMode.IconMode)
+        self.setResizeMode(SmoothList.ResizeMode.Adjust)
+        self.setMovement(SmoothList.Movement.Static)
+        self.setMouseTracking(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)  # 列数が揺れないようにする
+
+    def resizeEvent(self, event) -> None:
+        room = self.viewport().width() - 2
+        width = room // max(2, round(room / TILE_WIDTH))
+        picture = (width - 10 - INSET * 2) * TITLE_RATIO + INSET * 2
+        size = QSize(width, round(picture) + CAPTION + 10)
+        if size != self.gridSize():
+            self.setGridSize(size)
+        super().resizeEvent(event)
 
 
 class Picture(QWidget):
     def __init__(self) -> None:
         super().__init__()
-        self.setMinimumHeight(240)
+        self.setMinimumSize(200, 200)
         self.pixmap = QPixmap()
+        self.framed = False  # 四角いタイトル画像
 
     def paintEvent(self, _event) -> None:
         if not self.pixmap.isNull():
-            draw_fitted(QPainter(self), self.pixmap, self.rect())
+            draw_fitted(QPainter(self), self.pixmap, self.rect(), 8 if self.framed else 0)
 
 
 def text_label(name: str = "") -> QLabel:
@@ -103,58 +158,90 @@ class Detail(QWidget):
         self.entry: Entry | None = None
         self.position = 0
         self.picture = Picture()
-        self.previous_entry = QPushButton("◁", clicked=lambda: self._go(-1))
-        self.next_entry = QPushButton("▷", clicked=lambda: self._go(1))
-        self.title, self.description = text_label("heading"), text_label()
-        self.kind = text_label("muted")
+        self.previous_entry = QPushButton("◁", objectName="arrow", clicked=lambda: self._go(-1))
+        self.next_entry = QPushButton("▷", objectName="arrow", clicked=lambda: self._go(1))
+        self.number = text_label("small")
+        self.title, self.kind, self.description = text_label("heading"), text_label("kind"), text_label()
         self.title.linkActivated.connect(self._open_link)
-        self.older = QPushButton("◁", clicked=lambda: self._move(-1))
-        self.newer = QPushButton("▷", clicked=lambda: self._move(1))
+        self.older = QPushButton("◁", objectName="arrow", clicked=lambda: self._move(-1))
+        self.newer = QPushButton("▷", objectName="arrow", clicked=lambda: self._move(1))
         self.older.setAccessibleName("前の孵化")
         self.newer.setAccessibleName("次の孵化")
         self.counter = QLabel()
         self.record_new = QLabel("NEW", objectName="quietNew")
-        self.fusion = text_label("muted")
-        self.meta, self.excuse, self.remark, self.tracks = (
-            text_label("muted"), text_label("excuse"), text_label("remark"), text_label())
+        self.list_button, self.egg_button = QPushButton("一覧に戻る"), QPushButton("卵へ戻る")
 
-        viewer = QHBoxLayout()
+        # 左: 絵と、前後の項目への矢印
+        left = QFrame(objectName="art")
+        viewer = QHBoxLayout(left)
+        viewer.setContentsMargins(8, 12, 8, 12)
+        viewer.setSpacing(4)
         viewer.addWidget(self.previous_entry)
         viewer.addWidget(self.picture, 1)
         viewer.addWidget(self.next_entry)
+
+        # 右: 説明と孵化履歴
         switch = QHBoxLayout()
-        switch.addWidget(QLabel("孵化履歴"))
-        for widget in (self.older, self.counter, self.newer, self.record_new):
-            switch.addWidget(widget)
+        switch.addWidget(QLabel("孵化履歴", objectName="track"))
+        switch.addWidget(self.record_new)
         switch.addStretch()
+        for widget in (self.older, self.counter, self.newer):
+            switch.addWidget(widget)
+        rows = QGridLayout()
+        rows.setHorizontalSpacing(14)
+        rows.setVerticalSpacing(9)
+        rows.setColumnStretch(1, 1)
+        self.rows: dict[str, tuple[QLabel, QLabel]] = {}
+        for i, key in enumerate(("孵化した日時", "聴いた時間", "配合", "孵化の言い訳", "卵の感想", "孵るまでの曲")):
+            self.rows[key] = QLabel(key, objectName="small"), text_label()
+            for column, label in enumerate(self.rows[key]):
+                rows.addWidget(label, i, column, Qt.AlignmentFlag.AlignTop)
+        self.at, self.seconds, self.fusion, self.excuse, self.remark, self.tracks = (
+            value for _, value in self.rows.values())
         body = QWidget()
         inner = QVBoxLayout(body)
-        inner.setSpacing(10)
-        inner.addLayout(viewer)
-        inner.addWidget(self.title)
-        inner.addWidget(self.kind)
-        inner.addWidget(self.description)
-        inner.addLayout(switch)
-        for widget in (self.meta, self.fusion, self.excuse, self.remark, self.tracks):
+        inner.setContentsMargins(4, 4, 8, 4)
+        inner.setSpacing(8)
+        for widget in (self.number, self.title, self.kind, self.description):
             inner.addWidget(widget)
+        inner.addSpacing(6)
+        line = QFrame(objectName="line")
+        line.setFixedHeight(1)
+        inner.addWidget(line)
+        inner.addLayout(switch)
+        inner.addLayout(rows)
         inner.addStretch()
         self.scroll = QScrollArea(widgetResizable=True)
         self.scroll.setWidget(body)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        right = QFrame(objectName="card")
+        QVBoxLayout(right).addWidget(self.scroll)
+
+        cards = QHBoxLayout()
+        cards.setSpacing(14)
+        cards.addWidget(left, 1)
+        cards.addWidget(right, 1)
+        back = QHBoxLayout()
+        back.addStretch()
+        back.addWidget(self.list_button)
+        back.addWidget(self.egg_button)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.scroll)
+        layout.setContentsMargins(18, 16, 18, 12)
+        layout.setSpacing(12)
+        layout.addLayout(cards, 1)
+        layout.addLayout(back)
 
     def open(self, entry: Entry) -> None:
         self.entry = entry
         history = self.session.state.of(entry.id)
         unseen = [i for i, h in enumerate(history) if not h.seen]
         self.position = unseen[-1] if unseen else len(history) - 1
-        self.picture.pixmap = art.picture(entry)
+        self.picture.pixmap, self.picture.framed = art.picture(entry), entry.kind == "title"
         self.picture.update()
         self._show_title(entry)
-        kinds = [f"レア度 {entry.rarity}"] if entry.rarity in RARITY_WEIGHTS else ["金卵限定"] if entry.rarity == GOLD else []
-        if entry.category:
-            kinds.append(f"カテゴリ：{entry.category}")
-        self.kind.setText("　".join(kinds))
+        kinds = [entry.rarity] if entry.rarity in RARITY_WEIGHTS else ["金卵限定"] if entry.rarity == GOLD else []
+        kinds += [entry.category] if entry.category else []
+        self.kind.setText(" · ".join(kinds))
         self.kind.setVisible(bool(kinds))
         self.description.setText(entry.description)
         self.description.setVisible(bool(entry.description))
@@ -164,17 +251,19 @@ class Detail(QWidget):
         self.scroll.verticalScrollBar().setValue(0)
 
     def _show_title(self, entry: Entry) -> None:
-        """URLがあれば見出し全体をリンクにし、なければただの見出しにする。"""
-        text = f"{entry.label}  {entry.name}"
+        """番号の下に名前を出す。URLがあれば名前全体をリンクにし、なければただの見出しにする。"""
+        self.number.setText(entry.label)
+        text = entry.name
         if entry.url:
-            text = text.replace("  ", "\u2003", 1)  # HTMLでも番号と名前の間を空ける
             self.title.setTextFormat(Qt.TextFormat.RichText)
             self.title.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
                                                | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
-            text = f'<a href="{escape(entry.url)}" style="color: #f7c65b">{escape(text)} ↗</a>'
+            text = f'<a href="{escape(entry.url)}" style="color: {CREAM}">{escape(text)} ↗</a>'
         else:
             self.title.setTextFormat(Qt.TextFormat.PlainText)
             self.title.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        size = 21 if len(entry.name) <= 24 else 18 if len(entry.name) <= 60 else 15  # 長い記事名でも履歴を見やすく
+        self.title.setStyleSheet(f"font-size: {size}px")
         self.title.setText(text)
         self.title.setToolTip(f"noteで開く: {entry.url}" if entry.url else "")
 
@@ -211,7 +300,7 @@ class Detail(QWidget):
         self._show_record()
 
     def _update_switch(self, total: int) -> None:
-        self.counter.setText(f"{self.position + 1}/{total}")
+        self.counter.setText(f"{self.position + 1} / {total}")
         self.older.setEnabled(self.position > 0)
         self.newer.setEnabled(self.position < total - 1)
 
@@ -223,12 +312,14 @@ class Detail(QWidget):
         self.record_new.setVisible(self.position > 0 and not hatch.seen)
         self.session.open_hatch(hatch)
         at = datetime.fromisoformat(hatch.at)
-        self.meta.setText(f"{at:%Y/%m/%d %H:%M} に孵化 ・ 聴いた時間 {clock(hatch.seconds)}")
-        self.fusion.setVisible(bool(hatch.parents))
-        self.fusion.setText(f"配合：{names(self.session, hatch.parents)}")
-        self.excuse.setText(f"孵化の言い訳：{hatch.excuse}")
-        self.remark.setText(f"卵の感想：{hatch.remark}")
-        lines = ["孵るまでに聴いた曲"]
+        self.at.setText(f"{at:%Y/%m/%d %H:%M}")
+        self.seconds.setText(clock(hatch.seconds))
+        for label in self.rows["配合"]:
+            label.setVisible(bool(hatch.parents))
+        self.fusion.setText(names(self.session, hatch.parents))
+        self.excuse.setText(hatch.excuse)
+        self.remark.setText(hatch.remark)
+        lines = []
         for i, track in enumerate(hatch.tracks, 1):
             by = f" / {track.artist}" if track.artist else ""
             last = "  ← 孵化の瞬間" if i == len(hatch.tracks) else ""
@@ -248,12 +339,7 @@ class Zukan(QStackedWidget):
         super().__init__()
         self.session = session
         self.count_label = QLabel(objectName="muted")
-        self.list = SmoothList()
-        self.list.setViewMode(SmoothList.ViewMode.IconMode)
-        self.list.setResizeMode(SmoothList.ResizeMode.Adjust)
-        self.list.setMovement(SmoothList.Movement.Static)
-        self.list.setUniformItemSizes(True)
-        self.list.setMouseTracking(True)
+        self.list = CardList()
         self.delegate = TileDelegate(session, self.list)
         self.list.setItemDelegate(self.delegate)
         for entry in session.entries:
@@ -264,12 +350,16 @@ class Zukan(QStackedWidget):
         self.list.itemActivated.connect(self._open_item)
         page = QWidget()
         layout = QVBoxLayout(page)
+        layout.setContentsMargins(13, 14, 10, 10)  # カード自身の余白5pxと合わせて左右をそろえる
         self.picking = False
         self.pick_label = text_label()
         self.pick_button = QPushButton("配合する種類を選ぶ", clicked=lambda: self.set_picking(True))
         self.fuse_button = QPushButton("配合する", objectName="play", clicked=self._fuse)
         self.cancel_button = QPushButton("やめる", clicked=lambda: self.set_picking(False))
         top = QHBoxLayout()
+        top.setContentsMargins(5, 0, 8, 0)
+        top.setSpacing(10)
+        top.addWidget(QLabel("図鑑", objectName="section"))
         top.addWidget(self.count_label, 1)
         top.addWidget(self.pick_label, 1)
         for button in (self.pick_button, self.fuse_button, self.cancel_button):
@@ -277,6 +367,7 @@ class Zukan(QStackedWidget):
         layout.addLayout(top)
         layout.addWidget(self.list)
         self.detail = Detail(session)
+        self.detail.list_button.clicked.connect(self.show_list)
         self.addWidget(page)
         self.addWidget(self.detail)
         self.set_picking(False)

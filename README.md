@@ -24,7 +24,7 @@ py -m venv .venv
 | --- | --- |
 | 図鑑の項目・説明・URL・相性 | `soundhatch/catalog.json`（並び順が図鑑No.） |
 | 絵 | `soundhatch/assets/art/` の `<id>.webp`。`<id>.png` を置くとそちらを優先 |
-| 孵化の言い訳・卵の感想 | `soundhatch/texts.json` |
+| 孵化の言い訳・卵の感想 | `soundhatch/texts.json`（感想は `remarks` に id ごとの専用文。`*title` は専用文のない記事枠の共通候補、`*` はそれ以外の仮の文） |
 | 言い訳を選ぶ条件と割合 | `soundhatch/model.py` の先頭 |
 | 配合のレシピと重み | `soundhatch/recipes.json` |
 | 卵の進む速さ・確率 | `soundhatch/model.py` の先頭 |

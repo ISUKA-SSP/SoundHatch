@@ -1,4 +1,5 @@
 """実際のQtプレイヤーで音源を再生し、画面と保存までつなげて確かめる。"""
+import json
 import os
 import shutil
 import time
@@ -11,7 +12,7 @@ os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEventLoop, QObject, QPoint, QPointF, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QEventLoop, QObject, QPoint, QPointF, QRect, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import QDesktopServices, QImageReader, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -82,8 +83,8 @@ def test_play_hatch_and_zukan(app, tmp_path):
     assert [t.title for t in w.session.state.egg.tracks] == ["c.wav"]
 
     entry = w.session.by_id[hatch.entry_id]
-    assert "NEW" in w.zukan_button.text()
-    QTest.mouseClick(w.zukan_button, Qt.MouseButton.LeftButton)
+    assert "NEW" in w.zukan_tab.text()
+    QTest.mouseClick(w.zukan_tab, Qt.MouseButton.LeftButton)
     row = w.zukan.list.item(entry.no - 1)
     w.zukan.list.scrollToItem(row)
     center = w.zukan.list.visualItemRect(row).center()
@@ -91,10 +92,10 @@ def test_play_hatch_and_zukan(app, tmp_path):
     assert w.zukan.currentIndex() == 1
     assert "2. c.wav" in w.zukan.detail.tracks.text()
     assert not w.session.state.is_new_kind(entry.id)
-    left, right = w.list_button.geometry(), w.zukan_button.geometry()
-    assert w.list_button.isVisible() and left.right() < right.left() and left.y() == right.y()
-    QTest.mouseClick(w.list_button, Qt.MouseButton.LeftButton)
-    assert w.list_button.isHidden()
+    back, egg = w.zukan.detail.list_button, w.zukan.detail.egg_button
+    assert back.isVisible() and back.geometry().right() < egg.geometry().left() and back.y() == egg.y()
+    QTest.mouseClick(w.zukan.detail.list_button, Qt.MouseButton.LeftButton)
+    assert not back.isVisible()
     assert w.zukan.currentIndex() == 0  # 一覧へ戻り、もう一度開ける
     QTest.mouseClick(w.zukan.list.viewport(), Qt.MouseButton.LeftButton, pos=center)
     assert w.zukan.currentIndex() == 1
@@ -125,10 +126,10 @@ def test_history_switching(app, tmp_path):
     s._result_timer.stop()
     detail = w.zukan.detail
     detail.open(s.by_id["dumbbell"])
-    assert detail.counter.text() == "2/2"
+    assert detail.counter.text() == "2 / 2"
     assert "2曲目" in detail.tracks.text() and not detail.record_new.isHidden()
     detail.older.click()
-    assert detail.counter.text() == "1/2" and "1曲目" in detail.tracks.text()
+    assert detail.counter.text() == "1 / 2" and "1曲目" in detail.tracks.text()
     detail.newer.click()
     assert detail.record_new.isHidden()  # 一度開いたらNEWは消える
     w.close()
@@ -197,7 +198,7 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
     assert counts == {"profile": 1, "karaage": 1, "karaage-bomber": 1, "coffee-maker": 1,
                       "natto-mixer": 1, "home": 1, "dumbbell": 3, "cursor": 1}
     assert [i for i in counts if state.is_new_kind(i)] == ["cursor"]
-    w.zukan_button.click()
+    w.zukan_tab.click()
     assert w.zukan.count_label.text() == "発見 8 / 99"
 
     browser, remaining = Browser(), set(counts)
@@ -215,11 +216,11 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
             assert escape(entry.name) in detail.title.text()
             assert "2. 二曲目.mp3" in detail.tracks.text()
             pause(1)  # 折り返しの配置を済ませてから、見出しの文字の上を押す
-            QTest.mouseClick(detail.title, Qt.MouseButton.LeftButton, pos=QPoint(40, 14))
+            QTest.mouseClick(detail.title, Qt.MouseButton.LeftButton, pos=QPoint(12, 12))
             assert len(browser.opened) == len(counts) - len(remaining) + 1
             assert browser.opened[-1] == entry.url
             remaining.remove(entry.id)
-            w.list_button.click()
+            w.zukan.detail.list_button.click()
         assert not remaining and len(browser.opened) == 8
         for entry in w.session.entries:  # 残りの項目もリンク先が正しい
             w.zukan.detail.entry = entry
@@ -235,7 +236,7 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
 def test_every_entry_has_readable_art(app):
     for entry in load_catalog():
         path = art._file(entry)
-        assert (path is None) == (entry.id in ("cursor", "natto-10000")), entry.id
+        assert (path is None) == (entry.id == "cursor"), entry.id
         assert path is None or QImageReader(str(path)).size().width() >= 300
 
 
@@ -248,7 +249,8 @@ def test_heading_without_url_is_plain(app, tmp_path):
     w.zukan.detail.open(normal)
     assert "<a href" in title.text() and "↗" in title.text() and title.toolTip()
     w.zukan.detail.open(reward)  # リンクのある項目の後でも、普通の見出しに戻る
-    assert title.text() == f"No.099  {reward.name}" and not title.toolTip()
+    assert title.text() == reward.name and not title.toolTip()
+    assert w.zukan.detail.number.text() == "No.099"
     assert title.textFormat() == Qt.TextFormat.PlainText
     w.close()
 
@@ -273,7 +275,7 @@ def click_tile(w, entry_id):
 
 
 def fuse(w, *ids):
-    w.zukan_button.click()
+    w.zukan_tab.click()
     w.zukan.pick_button.click()
     for entry_id in ids:
         click_tile(w, entry_id)
@@ -287,7 +289,7 @@ def test_fusing_replaces_cracked_egg_and_is_recorded(app, tmp_path):
     assert w.egg.cracks.count > 0
 
     # 選び方: 未発見は選べず、同じものは取り消し、2種類そろうまで配合できない
-    w.zukan_button.click()
+    w.zukan_tab.click()
     w.zukan.pick_button.click()
     for entry_id, picked in (("mug", []), ("natto", ["natto"]), ("natto", []), ("natto", ["natto"]),
                              ("home", ["natto", "home"]), ("natto-mixer", ["natto", "natto-mixer"])):
@@ -326,8 +328,11 @@ def test_fusing_replaces_cracked_egg_and_is_recorded(app, tmp_path):
     assert s.state.egg.parents == []  # 次は通常の卵
     assert not limited.isHidden() and w.zukan.count_label.text() == "発見 7 / 99　配合限定 1"
     w.zukan.detail.open(s.by_id["natto-10000"])
-    assert w.zukan.detail.fusion.text() == "配合：納豆 ＋ 夢の納豆撹拌機"
-    assert w.zukan.detail.title.text() == "配合No.01  一万回混ぜられた納豆"
+    assert w.zukan.detail.fusion.text() == "納豆 ＋ 夢の納豆撹拌機"
+    assert w.zukan.detail.number.text() == "配合No.01"
+    assert "一万回混ぜられた納豆 ↗" in w.zukan.detail.title.text()
+    assert "https://note.com/pure_bonobo9381/n/n4ee0311210c2" in w.zukan.detail.title.text()
+    assert w.zukan.detail.remark.text() == "途中から、豆の数が分からなくなった。"
     w.zukan.detail.open(s.by_id["home"])  # 通常の回には出さない
     assert w.zukan.detail.fusion.isHidden()
     s._start_next()
@@ -455,7 +460,7 @@ def test_gold_and_colored_eggs_resume_after_restart(app, tmp_path):
 
 def test_detail_shows_rarity_and_category(app, tmp_path):
     w = window_for(tmp_path, speed=1)
-    for entry_id, text in (("ikwembu", "レア度 R　カテゴリ：日常疑問研究所"), ("isuka-self", "レア度 N"),
+    for entry_id, text in (("ikwembu", "R · 日常疑問研究所"), ("isuka-self", "N"),
                            ("mag-kaiwa", "金卵限定"), ("effective-kyomu", "")):
         w.session.state.hatches.append(Hatch(entry_id, "2026-12-27T00:00:00+09:00", 1, [], "", ""))
         w.zukan.detail.open(w.session.by_id[entry_id])
@@ -504,14 +509,14 @@ def test_detail_moves_between_found_entries(app, tmp_path):
 
     for entry_id in ("dumbbell", "monkey", "dumbbell", "effective-kyomu"):  # 発見した順とNo.順は違う
         find(entry_id)
-    w._toggle_zukan()
+    w._show_zukan()
     click_tile(w, "monkey")
     assert not detail.previous_entry.isEnabled() and detail.next_entry.isEnabled()
     QTest.mouseClick(detail.next_entry, Qt.MouseButton.LeftButton)
-    assert detail.entry.id == "dumbbell" and detail.counter.text() == "2/2"
+    assert detail.entry.id == "dumbbell" and detail.counter.text() == "2 / 2"
     assert not s.state.is_new_kind("dumbbell")  # 移動して開いた項目のNEWも消える
     detail.older.click()  # 履歴の切り替えは同じ項目の中だけ
-    assert detail.entry.id == "dumbbell" and detail.counter.text() == "1/2"
+    assert detail.entry.id == "dumbbell" and detail.counter.text() == "1 / 2"
     detail.next_entry.click()
     assert detail.entry.id == "effective-kyomu" and not detail.next_entry.isEnabled()
     find("natto-10000")  # 開いている間に見つかれば、移動できるようになる
@@ -523,8 +528,10 @@ def test_detail_moves_between_found_entries(app, tmp_path):
     detail.previous_entry.click()
     assert detail.entry.id == "monkey"
 
-    left, picture, right = (x.geometry() for x in (detail.previous_entry, detail.picture, detail.next_entry))
+    left, picture, right, older = (QRect(x.mapTo(detail, QPoint()), x.size()) for x in (
+        detail.previous_entry, detail.picture, detail.next_entry, detail.older))
     assert left.right() < picture.left() and picture.right() < right.left()
+    assert right.right() < older.left()  # 履歴の矢印は、右側の履歴欄にある
     w.close()
 
 
@@ -533,4 +540,67 @@ def test_detail_with_single_entry_has_nowhere_to_go(app, tmp_path):
     w.session.state.hatches.append(Hatch("cursor", "2026-12-27T00:00:00+09:00", 1, [], "", ""))
     w.zukan.detail.open(w.session.by_id["cursor"])
     assert not w.zukan.detail.previous_entry.isEnabled() and not w.zukan.detail.next_entry.isEnabled()
+    w.close()
+
+
+def test_player_controls_stay_at_bottom_on_every_page(app, tmp_path):
+    w = window_for(tmp_path, speed=1)
+    w.session.state.hatches.append(Hatch("cursor", "2026-12-27T00:00:00+09:00", 1, [], "", ""))
+    w.zukan.refresh()
+    w.show()
+
+    def check(tab):
+        assert w.egg_tab.isChecked() == (tab == "egg") and w.zukan_tab.isChecked() == (tab == "zukan")
+        assert w.play_button.isVisible() and w.play_button.mapTo(w, QPoint()).y() > w.height() - 80
+
+    check("egg")
+    w.zukan_tab.click()
+    check("zukan")
+    w.zukan_tab.click()  # もう一度押しても選択は外れない
+    check("zukan")
+    click_tile(w, "cursor")
+    assert w.zukan.currentIndex() == 1
+    check("zukan")
+    w.zukan_tab.click()  # 詳細からは一覧へ
+    assert w.zukan.currentIndex() == 0
+    click_tile(w, "cursor")
+    w.zukan.detail.egg_button.click()
+    check("egg")
+    w.close()
+
+
+def test_cards_fill_the_width(app, tmp_path):
+    w = window_for(tmp_path, speed=1)
+    w.show()
+    w.zukan_tab.click()
+    cards = w.zukan.list
+    for width in (700, 940, 1500):
+        w.resize(width, 660)
+        pause(30)
+        rects = [cards.visualItemRect(cards.item(i)) for i in range(12)]
+        columns = sum(r.top() == rects[0].top() for r in rects)
+        assert 0 <= cards.viewport().width() - rects[columns - 1].right() < 24
+    w.close()
+
+
+def test_saved_remarks_are_kept_as_written(app, tmp_path):
+    """以前の版が残した感想は、専用文ができた後も書き換えない。"""
+    source = Path(__file__).parent / "data" / "save-99-entries.json"
+    shutil.copy(source, tmp_path / "save.json")
+    saved = [(h["entry_id"], h["remark"]) for h in json.loads(source.read_text("utf-8"))["hatches"]]
+    assert ("natto-10000", "（仮）なぜ私が一万回混ぜられた納豆なのか") in saved
+    w = window_for(tmp_path, speed=1000)
+    s = w.session
+    assert w.egg.remark == saved[-1][1]
+    s.set_track(Track("曲"))
+    s.feed(TONE)
+    w.close()
+    after = [(h.entry_id, h.remark) for h in Store(tmp_path).load()[0].hatches]
+    assert after[:-1] == saved
+    w = window_for(tmp_path, speed=1)
+    detail = w.zukan.detail
+    detail.open(w.session.by_id["natto-10000"])
+    assert detail.remark.text() == "（仮）なぜ私が一万回混ぜられた納豆なのか"
+    detail.open(w.session.by_id["mag-gimon"])  # 新しく孵った回は共通の候補から
+    assert detail.remark.text() == after[-1][1] in w.session.texts["remarks"]["*title"]
     w.close()

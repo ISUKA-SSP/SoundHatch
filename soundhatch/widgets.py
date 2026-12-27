@@ -2,8 +2,51 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, Qt
-from PySide6.QtGui import QFontMetricsF, QPainter, QTextLayout, QTextOption
-from PySide6.QtWidgets import QAbstractItemView, QListWidget
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QTextLayout, QTextOption
+from PySide6.QtWidgets import QAbstractItemView, QLabel, QListWidget, QSizePolicy
+
+# 「夜のプレイヤー」の配色
+NIGHT = "#171723"      # 画面の地
+CARD = "#202231"       # 枠・再生操作の帯
+GLOW = "#2a2535"       # 卵や絵の後ろのほのかな光
+LINE = "#30313f"       # 枠線
+SELECTED = "#2b2c3b"
+AMBER = "#ffce7b"
+CREAM = "#f4efe6"
+MUTED = "#a19fae"
+INK = "#241c0a"        # 琥珀色の上の文字
+
+
+def number_font(base: QFont, size: int) -> QFont:
+    """曲番号と図鑑No.に使う等幅の数字。"""
+    font = QFont(base)
+    font.setFamilies(["Consolas", "DejaVu Sans Mono", *base.families()])
+    font.setPixelSize(size)
+    return font
+
+
+class ElidedLabel(QLabel):
+    """1行に収まらない分を「…」で省く。全文はツールチップで読める。"""
+
+    def __init__(self, text: str = "", **options) -> None:
+        super().__init__(**options)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.full = ""
+        self.set_full(text)
+
+    def set_full(self, text: str) -> None:
+        self.full = text
+        self._fit()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        shown = self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideRight, self.width())
+        self.setText(shown)
+        self.setToolTip(self.full if shown != self.full else "")
 
 
 def wrap_lines(text: str, font, width: float, limit: int) -> list[str]:
