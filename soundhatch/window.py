@@ -3,18 +3,29 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QAudio, QMediaPlayer
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPushButton, QSlider, QStackedWidget, QStyle,
                                QStyleOptionSlider, QVBoxLayout, QWidget)
 
 from .egg_view import EggView
+from .model import HERE
 from .player import AUDIO_SUFFIXES, Player
 from .session import Session
 from .widgets import SmoothList
 from .zukan import Zukan, clock
+
+def icon(name: str) -> QIcon:
+    return QIcon(str(HERE / "assets" / "icons" / f"{name}.svg"))
+
+
+def set_symbol(button: QPushButton, name: str, meaning: str) -> None:
+    button.setIcon(icon(name))
+    button.setToolTip(meaning)
+    button.setAccessibleName(meaning)
+
 
 STYLE = """
 QWidget { background: #232b37; color: #f1ece0; font-size: 14px; }
@@ -75,6 +86,7 @@ class MainWindow(QMainWindow):
         self.remove_button = QPushButton("リストから外す", clicked=self._remove_selected)
         self.zukan_button = QPushButton(clicked=self._toggle_zukan)
         self.zukan = Zukan(session)
+        self.list_button = QPushButton("一覧に戻る", clicked=self.zukan.show_list)
 
         side = QVBoxLayout()
         side.addWidget(self.hint)
@@ -99,9 +111,9 @@ class MainWindow(QMainWindow):
         self.position.setAccessibleName("再生位置")
         self.position.setEnabled(False)
         self.time = QLabel("0:00 / 0:00", objectName="muted")
-        self.previous_button = QPushButton("前へ", clicked=player.previous)
-        self.play_button = QPushButton("再生", objectName="play", clicked=self._toggle_play)
-        self.next_button = QPushButton("次へ", clicked=player.next)
+        self.previous_button = QPushButton(clicked=player.previous)
+        self.play_button = QPushButton(objectName="play", clicked=self._toggle_play)
+        self.next_button = QPushButton(clicked=player.next)
         self.volume = ClickSlider(Qt.Orientation.Horizontal)
         self.volume.setAccessibleName("音量")
         self.volume.setRange(0, 100)
@@ -111,12 +123,17 @@ class MainWindow(QMainWindow):
         seek.addWidget(self.position)
         seek.addWidget(self.time)
         controls = QHBoxLayout()
+        set_symbol(self.previous_button, "previous", "前の曲（3秒以上再生していたら曲の先頭へ）")
+        set_symbol(self.play_button, "play", "再生")
+        set_symbol(self.next_button, "next", "次の曲")
         for button in (self.previous_button, self.play_button, self.next_button):
+            button.setIconSize(QSize(20, 20))
             controls.addWidget(button)
         controls.addSpacing(12)
         controls.addWidget(QLabel("音量", objectName="muted"))
         controls.addWidget(self.volume)
         controls.addStretch()
+        controls.addWidget(self.list_button)
         controls.addWidget(self.zukan_button)
 
         root = QWidget()
@@ -146,7 +163,7 @@ class MainWindow(QMainWindow):
         session.frame.connect(self._on_frame)
         session.hatched.connect(self._on_hatched)
         session.next_egg.connect(self._on_next_egg)
-        self.zukan.changed.connect(self._update_zukan_button)
+        self.zukan.currentChanged.connect(self._update_zukan_button)
 
         if session.state.hatches:
             self.egg.remark = session.state.hatches[-1].remark
@@ -226,7 +243,7 @@ class MainWindow(QMainWindow):
 
     def _on_state(self, state: QMediaPlayer.PlaybackState) -> None:
         playing = state == QMediaPlayer.PlaybackState.PlayingState
-        self.play_button.setText("一時停止" if playing else "再生")
+        set_symbol(self.play_button, *(("pause", "一時停止") if playing else ("play", "再生")))
         if not playing:
             self.egg.quiet()
 
@@ -263,6 +280,7 @@ class MainWindow(QMainWindow):
         self._sync_egg()
 
     def _update_zukan_button(self) -> None:
+        self.list_button.setVisible(self.pages.currentIndex() == 1 and self.zukan.currentIndex() == 1)
         if self.pages.currentIndex() == 1:
             self.zukan_button.setText("卵へ戻る")
         else:

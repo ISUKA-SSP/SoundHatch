@@ -3,6 +3,7 @@ import os
 import shutil
 import time
 import wave
+from html import escape
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -16,7 +17,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from soundhatch import art
-from soundhatch.model import Track, load_catalog
+from soundhatch.model import Hatch, Track, load_catalog
 from soundhatch.player import Player
 from soundhatch.session import Session
 from soundhatch.store import Store
@@ -74,7 +75,7 @@ def test_play_hatch_and_zukan(app, tmp_path):
     hatch = w.session.state.hatches[0]
     # 壊れたファイルは飛ばし、鳴った曲だけが再生順に残る
     assert [t.title for t in hatch.tracks] == ["a.wav", "c.wav"]
-    assert w.player.playing
+    assert w.player.playing and w.play_button.toolTip() == "一時停止"
     pause(500)
     assert w.session.state.egg.seconds == 0  # 結果表示中は次の卵に入れない
     wait(lambda: not w.session.showing_result and w.session.state.egg.seconds > 0)
@@ -90,13 +91,17 @@ def test_play_hatch_and_zukan(app, tmp_path):
     assert w.zukan.currentIndex() == 1
     assert "2. c.wav" in w.zukan.detail.tracks.text()
     assert not w.session.state.is_new_kind(entry.id)
-    QTest.mouseClick(w.zukan.detail.back_button, Qt.MouseButton.LeftButton)
+    left, right = w.list_button.geometry(), w.zukan_button.geometry()
+    assert w.list_button.isVisible() and left.right() < right.left() and left.y() == right.y()
+    QTest.mouseClick(w.list_button, Qt.MouseButton.LeftButton)
+    assert w.list_button.isHidden()
     assert w.zukan.currentIndex() == 0  # 一覧へ戻り、もう一度開ける
     QTest.mouseClick(w.zukan.list.viewport(), Qt.MouseButton.LeftButton, pos=center)
     assert w.zukan.currentIndex() == 1
 
     QTest.mouseClick(w.play_button, Qt.MouseButton.LeftButton)  # 一時停止
     pause(150)
+    assert w.play_button.toolTip() == "再生"
     before = w.session.state.egg.progress
     pause(300)
     assert w.session.state.egg.progress == before > 0
@@ -195,7 +200,7 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
     w.zukan_button.click()
     assert w.zukan.count_label.text() == "発見 8 / 82"
 
-    browser = Browser()
+    browser, remaining = Browser(), set(counts)
     QDesktopServices.setUrlHandler("https", browser, "open")
     try:
         for entry in w.session.entries:
@@ -207,12 +212,17 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
                              pos=w.zukan.list.visualItemRect(item).center())
             detail = w.zukan.detail
             assert w.zukan.currentIndex() == 1 and detail.entry == entry
-            assert detail.title.text().endswith(entry.name)
+            assert escape(entry.name) in detail.title.text()
             assert "2. 二曲目.mp3" in detail.tracks.text()
             QTest.mouseClick(detail.link, Qt.MouseButton.LeftButton)
             assert browser.opened[-1] == entry.url
-            detail.back_button.click()
-        assert len(browser.opened) == 8
+            pause(1)  # 折り返しの配置を済ませてから、見出しの文字の上を押す
+            QTest.mouseClick(detail.title, Qt.MouseButton.LeftButton, pos=QPoint(40, 14))
+            assert len(browser.opened) == 2 * (len(counts) - len(remaining) + 1)
+            assert browser.opened[-1] == entry.url
+            remaining.remove(entry.id)
+            w.list_button.click()
+        assert not remaining and len(browser.opened) == 16
         for entry in w.session.entries:  # 残りの項目もリンク先が正しい
             w.zukan.detail.entry = entry
             w.zukan.detail._open_link()
@@ -228,3 +238,17 @@ def test_every_entry_has_readable_art(app):
         path = art._file(entry)
         assert (path is None) == (entry.id == "cursor"), entry.id
         assert path is None or QImageReader(str(path)).size().width() >= 300
+
+
+def test_heading_without_url_is_plain(app, tmp_path):
+    w = window_for(tmp_path, speed=1)
+    reward, normal = w.session.by_id["effective-kyomu"], w.session.by_id["cursor"]
+    for entry in (reward, normal):
+        w.session.state.hatches.append(Hatch(entry.id, "2026-12-27T00:00:00+09:00", 1, [], "", ""))
+    title = w.zukan.detail.title
+    w.zukan.detail.open(normal)
+    assert "<a href" in title.text() and title.toolTip()
+    w.zukan.detail.open(reward)  # リンクのある項目の後でも、普通の見出しに戻る
+    assert title.text() == f"No.082  {reward.name}" and not title.toolTip()
+    assert title.textFormat() == Qt.TextFormat.PlainText and w.zukan.detail.link.isHidden()
+    w.close()

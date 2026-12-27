@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from html import escape
 
-from PySide6.QtCore import QRect, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QRect, QSize, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate,
@@ -90,17 +91,15 @@ def text_label(name: str = "") -> QLabel:
 
 
 class Detail(QWidget):
-    back = Signal()
-
     def __init__(self, session: Session) -> None:
         super().__init__()
         self.session = session
         self.entry: Entry | None = None
         self.position = 0
-        self.back_button = QPushButton("一覧へ戻る", clicked=lambda: self.back.emit())
         self.link = QPushButton("noteで見る", clicked=self._open_link)
         self.picture = Picture()
         self.title, self.description = text_label("heading"), text_label()
+        self.title.linkActivated.connect(self._open_link)
         self.older = QPushButton("◁", clicked=lambda: self._move(-1))
         self.newer = QPushButton("▷", clicked=lambda: self._move(1))
         self.older.setAccessibleName("前の孵化")
@@ -111,7 +110,6 @@ class Detail(QWidget):
             text_label("muted"), text_label("excuse"), text_label("remark"), text_label())
 
         top = QHBoxLayout()
-        top.addWidget(self.back_button)
         top.addStretch()
         top.addWidget(self.link)
         switch = QHBoxLayout()
@@ -141,7 +139,7 @@ class Detail(QWidget):
         self.position = unseen[-1] if unseen else len(history) - 1
         self.picture.pixmap = art.picture(entry)
         self.picture.update()
-        self.title.setText(f"No.{entry.no:03d}  {entry.name}")
+        self._show_title(entry)
         self.description.setText(entry.description)
         self.description.setVisible(bool(entry.description))
         self.link.setVisible(bool(entry.url))
@@ -149,6 +147,21 @@ class Detail(QWidget):
         self.session.open_kind(entry.id)
         self._show_record()
         self.scroll.verticalScrollBar().setValue(0)
+
+    def _show_title(self, entry: Entry) -> None:
+        """URLがあれば見出し全体をリンクにし、なければただの見出しにする。"""
+        text = f"No.{entry.no:03d}  {entry.name}"
+        if entry.url:
+            text = text.replace("  ", "\u2003", 1)  # HTMLでも番号と名前の間を空ける
+            self.title.setTextFormat(Qt.TextFormat.RichText)
+            self.title.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                               | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+            text = f'<a href="{escape(entry.url)}" style="color: #f7c65b">{escape(text)}</a>'
+        else:
+            self.title.setTextFormat(Qt.TextFormat.PlainText)
+            self.title.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.title.setText(text)
+        self.title.setToolTip(f"noteで開く: {entry.url}" if entry.url else "")
 
     def refresh_count(self) -> None:
         """開いている間に同じ種類が孵ったら、見ている回はそのままで総数だけ増やす。"""
@@ -189,8 +202,6 @@ class Detail(QWidget):
 
 
 class Zukan(QStackedWidget):
-    changed = Signal()
-
     def __init__(self, session: Session) -> None:
         super().__init__()
         self.session = session
@@ -213,7 +224,6 @@ class Zukan(QStackedWidget):
         layout.addWidget(self.count_label)
         layout.addWidget(self.list)
         self.detail = Detail(session)
-        self.detail.back.connect(self.show_list)
         self.addWidget(page)
         self.addWidget(self.detail)
         self.refresh()
@@ -237,4 +247,3 @@ class Zukan(QStackedWidget):
         if self.currentIndex() == 0 and self.session.state.of(entry.id):
             self.detail.open(entry)
             self.setCurrentIndex(1)
-            self.changed.emit()
