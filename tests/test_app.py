@@ -369,3 +369,47 @@ def test_save_from_82_entry_version(app, tmp_path):
     assert [len(s.state.of(i)) for i in ("dumbbell", "profile", "weather-silica")] == [2, 1, 0]
     assert s.state.egg.seconds == 100 and s.state.egg.tracks[0].title == "三曲目"
     w.close()
+
+
+def test_cracked_egg_leaves_sideways_while_music_plays(app, tmp_path):
+    shutil.copy(Path(__file__).parent / "data" / "save-82-entries.json", tmp_path / "save.json")
+    w = window_for(tmp_path, speed=1)
+    w.show()
+    w.add_paths([write_wav(tmp_path / "a.wav", 8, 440)])
+    w.player.play_at(0)
+    wait(lambda: w.player.media.position() > 200)
+    view = w.egg
+    # ひびが走っている途中で交代する
+    view.cracks.count += 2
+    view.cracks._started = view._now() - 40
+    assert view.cracks.running(view._now())
+    fuse(w, "dumbbell", "red-carpet")
+    start, position = view._now(), w.player.media.position()
+    still = view._leaving.toImage()
+    centers, faded = [], []
+
+    def egg_pixels():
+        """卵の殻の色が見える列を調べる。セリフのない上半分だけを使う。"""
+        image = view.grab().toImage()
+        y = int(image.height() * 0.3)
+        return [(x, image.pixelColor(x, y).lightness()) for x in range(image.width())
+                if image.pixelColor(x, y).red() - image.pixelColor(x, y).blue() > 6]
+
+    while w.session.showing_farewell:
+        pixels, elapsed = egg_pixels(), view._now() - start
+        if elapsed < 900 and pixels:
+            centers.append(sum(x for x, _ in pixels) / len(pixels))
+            faded.append(max(light for _, light in pixels))
+        elif 1700 < elapsed < 2300:
+            assert not pixels  # 退場し終えてから、配合卵が出るまでは卵がいない
+        assert view._leaving.toImage() == still or not view.farewell  # ひびは決めた瞬間のまま
+        assert w.player.playing and w.session.state.egg.seconds == 0
+        pause(60)
+    assert len(centers) > 3 and centers == sorted(centers) and centers[-1] > centers[0] + 30
+    assert faded[-1] < faded[0]
+    assert w.player.media.position() > position + 2000  # 曲は流れ続けている
+    pixels = egg_pixels()  # 配合卵は中央に出る
+    assert abs(sum(x for x, _ in pixels) / len(pixels) - view.width() / 2) < 6
+    wait(lambda: w.session.state.egg.seconds > 0)
+    assert w.session.state.egg.parents == ["dumbbell", "red-carpet"]
+    w.close()

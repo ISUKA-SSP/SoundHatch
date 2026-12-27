@@ -5,13 +5,14 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 from . import art
 from .analysis import BANDS, IMPACT_FULL_DB, IMPACT_RISE_DB, SILENCE_DB, Frame
 from .cracks import EGG, STROKES, CrackDisplay, make_strokes
 from .model import Entry, Hatch
+from .session import FAREWELL_MS
 from .widgets import draw_lines
 
 BAR_COLORS = [QColor.fromHsv(round(20 + 52 * i / (BANDS - 1)), 170, 236) for i in range(BANDS)]
@@ -19,6 +20,9 @@ METER_COLOR = QColor("#8fa3bf")
 HIT_COLOR = QColor("#ff6b4a")
 FLASH_MS = 350.0
 FAREWELL = "何かに生まれたい人生でした。"
+EXIT_MS = 1500.0         # 交代する卵が横へ退場し終わるまで
+EGG_BOX = QRectF(-104, -134, 208, 262)
+LINE_FADE_MS = 400.0     # その後、配合卵が出る直前にセリフが消えていく時間
 
 
 class EggView(QWidget):
@@ -30,7 +34,9 @@ class EggView(QWidget):
         self.cracks = CrackDisplay()
         self.remark = ""
         self.caption = ""       # 配合卵なら、配合した2種類
-        self.farewell = False   # 配合で交代した卵の、去り際の一言を出している
+        self.farewell = False   # 配合で交代した卵が退場し、一言を残している
+        self._leaving = QPixmap()  # 交代を決めた瞬間の卵の絵
+        self._farewell_at = 0.0
         self.result: tuple[Entry, Hatch, bool] | None = None
         self._levels = np.zeros(BANDS)
         self._targets = np.zeros(BANDS)
@@ -76,11 +82,25 @@ class EggView(QWidget):
         self._since_result.start()
 
     def show_farewell(self) -> None:
+        """今見えている卵を、ひびが走っている途中ならその状態のまま写し取って退場させる。"""
+        scale, _, _ = self._layout()
+        ratio = scale * self.devicePixelRatioF()
+        self._leaving = QPixmap(math.ceil(EGG_BOX.width() * ratio), math.ceil(EGG_BOX.height() * ratio))
+        self._leaving.fill(Qt.GlobalColor.transparent)
+        p = QPainter(self._leaving)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(ratio, ratio)
+        p.translate(-EGG_BOX.topLeft())
+        self._draw_egg(p)
+        p.end()
+        self._shake = 0.0
+        self._farewell_at = self._now()
         self.farewell = True
         self.update()
 
     def clear_result(self) -> None:
         self.farewell = False
+        self._leaving = QPixmap()
         if self.result:
             self.remark = self.result[1].remark
         self.result = None
@@ -95,8 +115,14 @@ class EggView(QWidget):
         self._levels += (self._targets - self._levels) * (1 - 0.65 ** steps)
         self._shake *= 0.86 ** steps
         self._rise *= 0.88 ** steps
-        if self.isVisible() and (moving or self.result):
+        if self.isVisible() and (moving or self.result or self.farewell):
             self.update()
+
+    def _layout(self) -> tuple[float, float, float]:
+        """卵の拡大率、地面の高さ、卵の領域の下端（その下はスペクトラム）。"""
+        stage = self.height() - max(80.0, min(170.0, self.height() * 0.24))
+        scale = min(self.width() / 340, stage / 330)
+        return scale, (stage - 330 * scale) / 2 + 280 * scale, stage
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -108,10 +134,8 @@ class EggView(QWidget):
         glow.setColorAt(1, QColor("#1f2631"))
         p.fillRect(self.rect(), glow)
 
-        panel = max(80.0, min(170.0, height * 0.24))  # 下のスペクトラムの高さ
-        stage = height - panel
-        scale = min(width / 340, stage / 330)
-        ground = (stage - 330 * scale) / 2 + 280 * scale
+        scale, ground, stage = self._layout()
+        panel = height - stage
         if self.farewell:
             self._draw_farewell(p, scale, ground)
             self._draw_spectrum(p, QRectF(20, stage + 12, width - 40, panel - 24))
@@ -137,12 +161,33 @@ class EggView(QWidget):
         self._draw_spectrum(p, QRectF(20, stage + 12, width - 40, panel - 24))
 
     def _draw_farewell(self, p: QPainter, scale: float, ground: float) -> None:
+        elapsed = self._now() - self._farewell_at
+        t = min(1.0, elapsed / EXIT_MS)
+        if t < 1:  # 影ごと、ゆっくり動き出して右へ抜ける
+            p.save()
+            p.setOpacity(1 - t ** 2)
+            p.translate(self.width() / 2 + self.width() * 0.6 * t ** 1.7, ground)
+            p.scale(scale, scale)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 70))
+            p.drawEllipse(QPointF(0, 0), 92, 13)
+            p.drawPixmap(EGG_BOX.translated(0, -124), self._leaving, QRectF(self._leaving.rect()))
+            p.restore()
+        # セリフは卵がいた場所に残る。卵と重なる間も読めるよう縁取りする
         font = QFont(self.font())
         font.setPixelSize(round(17 * scale))
         font.setItalic(True)
-        p.setFont(font)
-        p.setPen(QColor("#e6dec8"))
-        draw_lines(p, FAREWELL, QRectF(16, ground - 60 * scale, self.width() - 32, 50 * scale), 2)
+        line = QPainterPath()
+        line.addText(0, 0, font, FAREWELL)
+        box = line.boundingRect()
+        line.translate(self.width() / 2 - box.center().x(), ground - 45 * scale - box.center().y())
+        p.save()
+        p.setOpacity(max(0.0, min(1.0, (FAREWELL_MS - elapsed) / LINE_FADE_MS)))
+        outline = QPen(QColor("#232b37"), 5 * scale)
+        outline.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.strokePath(line, outline)
+        p.fillPath(line, QColor("#f1e9d4"))
+        p.restore()
 
     def _draw_caption(self, p: QPainter) -> None:
         font = QFont(self.font())
