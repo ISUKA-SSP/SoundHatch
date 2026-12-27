@@ -18,6 +18,7 @@ BAR_COLORS = [QColor.fromHsv(round(20 + 52 * i / (BANDS - 1)), 170, 236) for i i
 METER_COLOR = QColor("#8fa3bf")
 HIT_COLOR = QColor("#ff6b4a")
 FLASH_MS = 350.0
+FAREWELL = "何かに生まれたい人生でした。"
 
 
 class EggView(QWidget):
@@ -28,6 +29,8 @@ class EggView(QWidget):
         self._strokes: list[list[QPointF]] = []
         self.cracks = CrackDisplay()
         self.remark = ""
+        self.caption = ""       # 配合卵なら、配合した2種類
+        self.farewell = False   # 配合で交代した卵の、去り際の一言を出している
         self.result: tuple[Entry, Hatch, bool] | None = None
         self._levels = np.zeros(BANDS)
         self._targets = np.zeros(BANDS)
@@ -72,7 +75,12 @@ class EggView(QWidget):
         self.result = (entry, hatch, is_new)
         self._since_result.start()
 
+    def show_farewell(self) -> None:
+        self.farewell = True
+        self.update()
+
     def clear_result(self) -> None:
+        self.farewell = False
         if self.result:
             self.remark = self.result[1].remark
         self.result = None
@@ -104,6 +112,10 @@ class EggView(QWidget):
         stage = height - panel
         scale = min(width / 340, stage / 330)
         ground = (stage - 330 * scale) / 2 + 280 * scale
+        if self.farewell:
+            self._draw_farewell(p, scale, ground)
+            self._draw_spectrum(p, QRectF(20, stage + 12, width - 40, panel - 24))
+            return
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(0, 0, 0, 70))
         p.drawEllipse(QPointF(width / 2, ground - (22 * scale if self.result else 0)), 92 * scale, 13 * scale)
@@ -120,7 +132,24 @@ class EggView(QWidget):
             p.restore()
             if self.remark:
                 self._draw_remark(p, scale, ground)
+            if self.caption:
+                self._draw_caption(p)
         self._draw_spectrum(p, QRectF(20, stage + 12, width - 40, panel - 24))
+
+    def _draw_farewell(self, p: QPainter, scale: float, ground: float) -> None:
+        font = QFont(self.font())
+        font.setPixelSize(round(17 * scale))
+        font.setItalic(True)
+        p.setFont(font)
+        p.setPen(QColor("#e6dec8"))
+        draw_lines(p, FAREWELL, QRectF(16, ground - 60 * scale, self.width() - 32, 50 * scale), 2)
+
+    def _draw_caption(self, p: QPainter) -> None:
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        p.setFont(font)
+        p.setPen(QColor("#a5b1c2"))
+        draw_lines(p, self.caption, QRectF(12, 6, self.width() - 24, 18), 1)
 
     def _draw_egg(self, p: QPainter) -> None:
         shell = QRadialGradient(-34, -52, 210)
@@ -191,7 +220,7 @@ class EggView(QWidget):
         p.setPen(QColor("#f2b233"))
         top, width = ground + 8 * scale, self.width() - 32
         p.drawText(QRectF(16, top, width, 18 * scale), Qt.AlignmentFlag.AlignCenter,
-                   f"No.{entry.no:03d}" + ("   NEW" if is_new else ""))
+                   entry.label + ("   NEW" if is_new else ""))
         p.setPen(QColor("#fff6e0"))
         font.setPixelSize(round(20 * scale))
         p.setFont(font)

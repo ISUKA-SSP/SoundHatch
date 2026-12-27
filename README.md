@@ -25,13 +25,29 @@ py -m venv .venv
 | 図鑑の項目・説明・URL・相性 | `soundhatch/catalog.json`（並び順が図鑑No.） |
 | 絵 | `soundhatch/assets/art/` の `<id>.webp`。`<id>.png` を置くとそちらを優先 |
 | 孵化の言い訳・卵の感想 | `soundhatch/texts.json` |
+| 言い訳を選ぶ条件と割合 | `soundhatch/model.py` の先頭 |
+| 配合のレシピと重み | `soundhatch/recipes.json` |
 | 卵の進む速さ・確率 | `soundhatch/model.py` の先頭 |
 | 画面のひびの本数・走る条件・速さ | `soundhatch/cracks.py` の先頭 |
 | 無音や衝撃の閾値・帯域 | `soundhatch/analysis.py` の先頭 |
 
 相性（`affinity`）は `low` / `mid` / `high`（低・中・高音）、`punch`（強弱が激しい）、`calm`（強弱が少ない）です。空欄なら音に左右されません。今は最初の8件だけに仮の割り当てがあります。
 
-`rarity` が `complete` の項目は抽選に入らず、ほかを全部見つけた次の卵で孵ります。
+`rarity` が `complete` の項目は抽選に入らず、通常の種類を全部見つけた次の卵で孵ります（配合卵でも同じ）。`fusion` は配合限定で、見つけるまで一覧に出ず、発見数にも数えません。
+
+## 配合を試す
+
+全種類を発見済みにした試験用の保存先で始めると、すぐに配合できます。
+
+```powershell
+.venv\Scripts\python -m soundhatch --speed 20 --data-dir test-fusion --discover-all
+```
+
+`recipes.json` の `boost` は既存の種類の重みを何倍にするか、`add` は配合限定の種類とその重みです。通常の1種類の重みは1で、合計はおよそ98です。変更は次の起動から効きます。今の値での出やすさは次で確認できます。
+
+```powershell
+.venv\Scripts\python -m soundhatch.odds
+```
 
 保存データは通常 `%APPDATA%\SoundHatch\save.json` に入ります。
 

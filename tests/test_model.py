@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 
 from soundhatch.analysis import FRAME, SAMPLE_RATE, Analyzer
-from soundhatch.model import (COMPLETE, Egg, Entry, State, Track, draw, load_catalog, load_texts, make_hatch)
+from soundhatch.model import (COMPLETE, FUSION, Egg, Entry, State, Track, draw, load_catalog, load_recipes,
+                              load_texts, make_hatch, pick_excuse)
 from soundhatch.store import Store
 
 
@@ -69,13 +70,14 @@ def test_affinity_changes_odds_but_never_excludes():
     a = Counter(draw(entries, low, rng).id for _ in range(20000))
     b = Counter(draw(entries, high, rng).id for _ in range(20000))
     assert a["dumbbell"] > b["dumbbell"] * 1.8
-    assert set(a) == set(b) == {e.id for e in entries if e.rarity != COMPLETE}
+    assert set(a) == set(b) == {e.id for e in entries if e.rarity == "normal"}
 
 
 def test_complete_reward_hatches_once_after_everything_else():
     entries, rng = load_catalog(), random.Random(1)
     (reward,) = [e for e in entries if e.rarity == COMPLETE]
-    others = {e.id for e in entries} - {reward.id}
+    others = {e.id for e in entries if e.rarity == "normal"}
+    assert len(others) == 98 and reward.label == "No.099"
     assert draw(entries, Egg(), rng, others) == reward
     for found in (others - {"cursor"}, others | {reward.id}):
         assert all(draw(entries, Egg(), rng, found) != reward for _ in range(300))
@@ -109,3 +111,92 @@ def test_save_roundtrip_and_broken_file(tmp_path):
 def test_every_entry_can_make_a_record():
     for entry in load_catalog():
         json.dumps(make_hatch(entry, Egg(), load_texts(), random.Random()).__dict__)
+
+
+def fused(first, second, samples=None):
+    egg = raise_egg(beat(3) if samples is None else samples)
+    egg.parents = [first, second]
+    return egg
+
+
+def count(egg, n=6000):
+    entries = load_catalog()
+    recipes, rng = load_recipes(entries), random.Random(2)
+    return Counter(draw(entries, egg, rng, recipes=recipes).id for _ in range(n))
+
+
+def test_recipe_boosts_existing_entry_in_either_order():
+    plain, ab, ba = (count(e)["home"] / 6000 for e in (
+        raise_egg(beat(3)), fused("dumbbell", "red-carpet"), fused("red-carpet", "dumbbell")))
+    assert plain < 0.05 and 0.1 < ab < 0.5
+    assert ab == ba
+
+
+def test_recipe_adds_limited_entry_without_making_it_certain():
+    result = count(fused("natto", "natto-mixer"))
+    assert 0.1 < result["natto-10000"] / 6000 < 0.4
+    assert len(result) == 99
+    assert "natto-10000" not in count(raise_egg(beat(3)))
+
+
+def test_pair_without_recipe_is_an_ordinary_draw():
+    assert count(fused("cursor", "mug")) == count(raise_egg(beat(3)))
+
+
+def test_sound_still_matters_for_fused_egg():
+    low = count(fused("natto", "natto-mixer", sine(70, 2)))
+    high = count(fused("natto", "natto-mixer", sine(8000, 2)))
+    assert low["dumbbell"] > high["dumbbell"] * 1.8
+
+
+@pytest.mark.parametrize("recipe,word", [
+    ({"pair": ["natto", "nato"]}, "nato"),
+    ({"pair": ["natto", "natto"]}, "異なる2種類"),
+    ({"pair": ["natto", "mug"], "add": {"home": 3}}, FUSION),
+])
+def test_recipe_mistakes_are_explained(tmp_path, recipe, word):
+    path = tmp_path / "recipes.json"
+    path.write_text(json.dumps({"recipes": [recipe]}), "utf-8")
+    with pytest.raises(ValueError, match=word):
+        load_recipes(load_catalog(), path)
+
+
+def swell(seconds):
+    t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
+    return (sine(440, seconds, 1.0) * 10 ** (-1.4 + 1.2 * np.sin(2 * np.pi * t / 8))).astype(np.float32)
+
+
+@pytest.mark.parametrize("samples,expected,absent", [
+    (beat(10), {"last_low"}, {"high", "quiet", "flat"}),
+    (np.concatenate([sine(440, 3, 0.02), sine(440, 1, 0.5)]), {"sudden"}, {"last_low", "low"}),
+    (sine(70, 5), {"low", "flat"}, {"last_low", "sudden", "high", "quiet"}),
+    (sine(8000, 5), {"high", "flat"}, {"low", "quiet"}),
+    (sine(440, 5, 0.01), {"quiet", "flat"}, {"sudden", "dynamic"}),
+    (swell(16), {"dynamic"}, {"flat"}),
+])
+def test_excuse_conditions(samples, expected, absent):
+    met = set(raise_egg(samples).conditions())
+    assert expected <= met and not absent & met
+
+
+def test_excuses_mix_conditional_and_general():
+    excuses, rng = load_texts()["excuses"], random.Random(1)
+    general = {pick_excuse(excuses, [], rng) for _ in range(1000)}
+    assert general == set(excuses["any"]) and len(general) == 25
+    mixed = Counter(pick_excuse(excuses, ["low"], rng) in excuses["low"] for _ in range(1000))
+    assert 400 < mixed[True] < 600
+
+
+def test_same_as_previous_egg_excuse():
+    entry, texts, rng = load_catalog()[0], load_texts(), random.Random(1)
+    line = texts["excuses"]["same"][0]
+    again = {make_hatch(entry, Egg(), texts, rng, entry.id).excuse for _ in range(200)}
+    other = {make_hatch(entry, Egg(), texts, rng, "mug").excuse for _ in range(200)}
+    assert line in again and line not in other
+
+
+def test_egg_raised_partly_in_old_version_skips_loudness_conditions():
+    egg = Egg(seconds=100.0, bands=[1.0] * 8, last_impact_low=True)
+    for frame in Analyzer().feed(sine(440, 5, 0.01)):
+        egg.grow(frame)
+    assert not {"quiet", "flat", "dynamic", "last_low", "sudden"} & set(egg.conditions())

@@ -4,14 +4,14 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 
-from PySide6.QtCore import QRect, QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPixmap
+from PySide6.QtCore import QRect, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidgetItem, QPushButton,
                                QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate,
                                QVBoxLayout, QWidget)
 
 from . import art
-from .model import Entry
+from .model import FUSION, Entry
 from .session import Session
 from .widgets import SmoothList
 
@@ -36,6 +36,7 @@ class TileDelegate(QStyledItemDelegate):
     def __init__(self, session: Session, parent=None) -> None:
         super().__init__(parent)
         self.session = session
+        self.picked: list[str] = []  # 配合に選んだ種類
 
     def sizeHint(self, _option, _index) -> QSize:
         return TILE
@@ -48,15 +49,16 @@ class TileDelegate(QStyledItemDelegate):
         active = option.state & (QStyle.StateFlag.State_MouseOver | QStyle.StateFlag.State_HasFocus)
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QColor("#f2b233") if active and found else QColor("#3b4657"))
-        p.setBrush(QColor("#2b3442"))
+        picked = entry.id in self.picked
+        p.setPen(QPen(QColor("#f2b233"), 3) if picked else QColor("#f2b233") if active and found else QColor("#3b4657"))
+        p.setBrush(QColor("#46402f") if picked else QColor("#2b3442"))
         p.drawRoundedRect(rect, 6, 6)
         box, ratio = rect.adjusted(12, 12, -12, -46), p.device().devicePixelRatioF()
         draw_fitted(p, art.thumbnail(entry, found, box.size() * ratio), box)
         font = QFont(option.font)
         p.setFont(font)
         p.setPen(QColor("#9aa7ba"))
-        p.drawText(rect.adjusted(12, 0, -12, -23), Qt.AlignmentFlag.AlignBottom, f"No.{entry.no:03d}")
+        p.drawText(rect.adjusted(12, 0, -12, -23), Qt.AlignmentFlag.AlignBottom, entry.label)
         p.setPen(QColor("#f1ece0") if found else QColor("#7e8a9c"))
         name = p.fontMetrics().elidedText(entry.name if found else "？？？",
                                           Qt.TextElideMode.ElideRight, rect.width() - 24)
@@ -90,13 +92,16 @@ def text_label(name: str = "") -> QLabel:
     return label
 
 
+def names(session: Session, ids: list[str]) -> str:
+    return " ＋ ".join(session.by_id[i].name if i in session.by_id else i for i in ids)
+
+
 class Detail(QWidget):
     def __init__(self, session: Session) -> None:
         super().__init__()
         self.session = session
         self.entry: Entry | None = None
         self.position = 0
-        self.link = QPushButton("noteで見る", clicked=self._open_link)
         self.picture = Picture()
         self.title, self.description = text_label("heading"), text_label()
         self.title.linkActivated.connect(self._open_link)
@@ -106,12 +111,10 @@ class Detail(QWidget):
         self.newer.setAccessibleName("次の孵化")
         self.counter = QLabel()
         self.record_new = QLabel("NEW", objectName="quietNew")
+        self.fusion = text_label("muted")
         self.meta, self.excuse, self.remark, self.tracks = (
             text_label("muted"), text_label("excuse"), text_label("remark"), text_label())
 
-        top = QHBoxLayout()
-        top.addStretch()
-        top.addWidget(self.link)
         switch = QHBoxLayout()
         for widget in (self.older, self.counter, self.newer, self.record_new):
             switch.addWidget(widget)
@@ -123,13 +126,12 @@ class Detail(QWidget):
         inner.addWidget(self.title)
         inner.addWidget(self.description)
         inner.addLayout(switch)
-        for widget in (self.meta, self.excuse, self.remark, self.tracks):
+        for widget in (self.meta, self.fusion, self.excuse, self.remark, self.tracks):
             inner.addWidget(widget)
         inner.addStretch()
         self.scroll = QScrollArea(widgetResizable=True)
         self.scroll.setWidget(body)
         layout = QVBoxLayout(self)
-        layout.addLayout(top)
         layout.addWidget(self.scroll)
 
     def open(self, entry: Entry) -> None:
@@ -142,21 +144,19 @@ class Detail(QWidget):
         self._show_title(entry)
         self.description.setText(entry.description)
         self.description.setVisible(bool(entry.description))
-        self.link.setVisible(bool(entry.url))
-        self.link.setToolTip(entry.url)
         self.session.open_kind(entry.id)
         self._show_record()
         self.scroll.verticalScrollBar().setValue(0)
 
     def _show_title(self, entry: Entry) -> None:
         """URLがあれば見出し全体をリンクにし、なければただの見出しにする。"""
-        text = f"No.{entry.no:03d}  {entry.name}"
+        text = f"{entry.label}  {entry.name}"
         if entry.url:
             text = text.replace("  ", "\u2003", 1)  # HTMLでも番号と名前の間を空ける
             self.title.setTextFormat(Qt.TextFormat.RichText)
             self.title.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
                                                | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
-            text = f'<a href="{escape(entry.url)}" style="color: #f7c65b">{escape(text)}</a>'
+            text = f'<a href="{escape(entry.url)}" style="color: #f7c65b">{escape(text)} ↗</a>'
         else:
             self.title.setTextFormat(Qt.TextFormat.PlainText)
             self.title.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
@@ -186,6 +186,8 @@ class Detail(QWidget):
         self.session.open_hatch(hatch)
         at = datetime.fromisoformat(hatch.at)
         self.meta.setText(f"{at:%Y/%m/%d %H:%M} に孵化 ・ 聴いた時間 {clock(hatch.seconds)}")
+        self.fusion.setVisible(bool(hatch.parents))
+        self.fusion.setText(f"配合：{names(self.session, hatch.parents)}")
         self.excuse.setText(f"孵化の言い訳：{hatch.excuse}")
         self.remark.setText(f"卵の感想：{hatch.remark}")
         lines = ["孵るまでに聴いた曲"]
@@ -202,6 +204,8 @@ class Detail(QWidget):
 
 
 class Zukan(QStackedWidget):
+    fuse_requested = Signal(str, str)
+
     def __init__(self, session: Session) -> None:
         super().__init__()
         self.session = session
@@ -212,7 +216,8 @@ class Zukan(QStackedWidget):
         self.list.setMovement(SmoothList.Movement.Static)
         self.list.setUniformItemSizes(True)
         self.list.setMouseTracking(True)
-        self.list.setItemDelegate(TileDelegate(session, self.list))
+        self.delegate = TileDelegate(session, self.list)
+        self.list.setItemDelegate(self.delegate)
         for entry in session.entries:
             item = QListWidgetItem()
             item.setData(ENTRY_ROLE, entry)
@@ -221,29 +226,86 @@ class Zukan(QStackedWidget):
         self.list.itemActivated.connect(self._open_item)
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.addWidget(self.count_label)
+        self.picking = False
+        self.pick_label = text_label()
+        self.pick_button = QPushButton("配合する種類を選ぶ", clicked=lambda: self.set_picking(True))
+        self.fuse_button = QPushButton("配合する", objectName="play", clicked=self._fuse)
+        self.cancel_button = QPushButton("やめる", clicked=lambda: self.set_picking(False))
+        top = QHBoxLayout()
+        top.addWidget(self.count_label, 1)
+        top.addWidget(self.pick_label, 1)
+        for button in (self.pick_button, self.fuse_button, self.cancel_button):
+            top.addWidget(button)
+        layout.addLayout(top)
         layout.addWidget(self.list)
         self.detail = Detail(session)
         self.addWidget(page)
         self.addWidget(self.detail)
+        self.set_picking(False)
+
+    def names(self, ids: list[str]) -> str:
+        return names(self.session, ids)
+
+    def set_picking(self, on: bool) -> None:
+        """一覧のクリックを、詳細を開く代わりに配合の選択に使う。"""
+        self.picking = on
+        self.delegate.picked.clear()
         self.refresh()
 
+    def _show_picking(self) -> None:
+        picked = self.delegate.picked
+        self.count_label.setVisible(not self.picking)
+        self.pick_label.setVisible(self.picking)
+        self.pick_button.setVisible(not self.picking)
+        self.pick_button.setEnabled(len(self.session.found()) >= 2)
+        self.pick_button.setToolTip("" if self.pick_button.isEnabled() else "2種類見つけると配合できます")
+        self.fuse_button.setVisible(self.picking)
+        self.fuse_button.setEnabled(len(picked) == 2)
+        self.cancel_button.setVisible(self.picking)
+        metrics = self.pick_label.fontMetrics()
+        chosen = [metrics.elidedText(self.names([i]), Qt.TextElideMode.ElideRight, 210) for i in picked]
+        self.pick_label.setText(" ＋ ".join(chosen + ["？"] * (2 - len(chosen))) if picked
+                                else "配合する2種類を選んでください")
+
+    def _pick(self, entry_id: str) -> None:
+        picked = self.delegate.picked
+        if entry_id in picked:
+            picked.remove(entry_id)
+        else:
+            del picked[1:]  # 2種類選んだ後に別のものを押したら、2つ目を入れ替える
+            picked.append(entry_id)
+        self.refresh()
+
+    def _fuse(self) -> None:
+        first, second = self.delegate.picked
+        self.set_picking(False)
+        self.fuse_requested.emit(first, second)
+
     def refresh(self) -> None:
-        found = sum(bool(self.session.state.of(e.id)) for e in self.session.entries)
-        self.count_label.setText(f"発見 {found} / {len(self.session.entries)}")
+        found = self.session.found()
+        regular = [e.id for e in self.session.entries if e.rarity != FUSION]
+        limited = sum(e.id in found for e in self.session.entries if e.rarity == FUSION)
+        self.count_label.setText(f"発見 {len(found & set(regular))} / {len(regular)}"
+                                 + (f"　配合限定 {limited}" if limited else ""))
+        self._show_picking()
         for i, entry in enumerate(self.session.entries):
-            known = bool(self.session.state.of(entry.id))
+            known = entry.id in found
+            self.list.item(i).setHidden(entry.rarity == FUSION and not known)  # 限定品は見つけるまで伏せる
             self.list.item(i).setData(Qt.ItemDataRole.AccessibleTextRole,
-                                      f"No.{entry.no:03d} {entry.name if known else '未発見'}")
+                                      f"{entry.label} {entry.name if known else '未発見'}")
         self.list.viewport().update()
         self.detail.refresh_count()
 
     def show_list(self) -> None:
-        self.refresh()
+        self.set_picking(False)
         self.setCurrentIndex(0)
 
     def _open_item(self, item: QListWidgetItem) -> None:
         entry = item.data(ENTRY_ROLE)
-        if self.currentIndex() == 0 and self.session.state.of(entry.id):
+        if self.currentIndex() != 0 or not self.session.state.of(entry.id):
+            return
+        if self.picking:
+            self._pick(entry.id)
+        else:
             self.detail.open(entry)
             self.setCurrentIndex(1)

@@ -8,10 +8,11 @@ import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .analysis import Analyzer, Frame
-from .model import Entry, Hatch, Track, draw, load_texts, make_hatch, Egg
+from .model import Egg, Entry, Hatch, Track, draw, load_recipes, load_texts, make_hatch
 from .store import Store
 
 RESULT_MS = 3000
+FAREWELL_MS = 2500
 AUTOSAVE_MS = 10000
 
 
@@ -28,17 +29,23 @@ class Session(QObject):
         self.store = store
         self.speed = speed
         self.rng = random.Random()
+        self.recipes = load_recipes(entries)
         self.texts = load_texts()
         self.state, self.startup_message = store.load()
         self.analyzer = Analyzer()
         self.showing_result = False
+        self.showing_farewell = False
         self._track: Track | None = None
         self._track_added = False
-        self._result_timer = QTimer(self, singleShot=True, interval=RESULT_MS)
-        self._result_timer.timeout.connect(self._start_next)
+        self._result_timer = QTimer(self, singleShot=True, timeout=self._start_next)
         self._autosave = QTimer(self, interval=AUTOSAVE_MS)
         self._autosave.timeout.connect(self.save)
         self._autosave.start()
+
+    @property
+    def resting(self) -> bool:
+        """結果や去り際の一言を出している間。この間の音は、次の卵に入れない。"""
+        return self.showing_result or self.showing_farewell
 
     def set_track(self, track: Track) -> None:
         """新しい再生が始まった。同じ曲でも再生ごとに履歴を分ける。"""
@@ -49,7 +56,7 @@ class Session(QObject):
     def feed(self, samples: np.ndarray) -> None:
         for frame in self.analyzer.feed(samples):
             self.frame.emit(frame)
-            if not self.showing_result:
+            if not self.resting:
                 self._grow(frame)
 
     def _grow(self, frame: Frame) -> None:
@@ -64,18 +71,33 @@ class Session(QObject):
             self._hatch(egg)
 
     def _hatch(self, egg: Egg) -> None:
-        entry = draw(self.entries, egg, self.rng, {h.entry_id for h in self.state.hatches})
-        hatch = make_hatch(entry, egg, self.texts, self.rng)
+        entry = draw(self.entries, egg, self.rng, self.found(), self.recipes)
+        previous = self.state.hatches[-1].entry_id if self.state.hatches else ""
+        hatch = make_hatch(entry, egg, self.texts, self.rng, previous)
         self.state.hatches.append(hatch)
         self.state.egg = Egg()
         self._track_added = False
         self.showing_result = True
         self.save()
-        self._result_timer.start()
+        self._result_timer.start(RESULT_MS)
         self.hatched.emit(entry, hatch)
 
+    def found(self) -> set[str]:
+        return {h.entry_id for h in self.state.hatches}
+
+    def fuse(self, first: str, second: str, cracked: bool) -> None:
+        """今の卵を配合卵に替える。ひびが入っていたら、去り際の一言の後で次の卵を始める。"""
+        if first == second or not {first, second} <= self.found():
+            raise ValueError("発見済みの異なる2種類を選んでください")
+        self.state.egg = Egg(parents=[first, second])
+        self._track_added = False
+        if cracked and not self.resting:
+            self.showing_farewell = True
+            self._result_timer.start(FAREWELL_MS)
+        self.save()
+
     def _start_next(self) -> None:
-        self.showing_result = False
+        self.showing_result = self.showing_farewell = False
         self.next_egg.emit()
 
     def open_kind(self, entry_id: str) -> None:

@@ -198,7 +198,7 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
                       "natto-mixer": 1, "home": 1, "dumbbell": 3, "cursor": 1}
     assert [i for i in counts if state.is_new_kind(i)] == ["cursor"]
     w.zukan_button.click()
-    assert w.zukan.count_label.text() == "発見 8 / 82"
+    assert w.zukan.count_label.text() == "発見 8 / 99"
 
     browser, remaining = Browser(), set(counts)
     QDesktopServices.setUrlHandler("https", browser, "open")
@@ -214,19 +214,18 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
             assert w.zukan.currentIndex() == 1 and detail.entry == entry
             assert escape(entry.name) in detail.title.text()
             assert "2. 二曲目.mp3" in detail.tracks.text()
-            QTest.mouseClick(detail.link, Qt.MouseButton.LeftButton)
-            assert browser.opened[-1] == entry.url
             pause(1)  # 折り返しの配置を済ませてから、見出しの文字の上を押す
             QTest.mouseClick(detail.title, Qt.MouseButton.LeftButton, pos=QPoint(40, 14))
-            assert len(browser.opened) == 2 * (len(counts) - len(remaining) + 1)
+            assert len(browser.opened) == len(counts) - len(remaining) + 1
             assert browser.opened[-1] == entry.url
             remaining.remove(entry.id)
             w.list_button.click()
-        assert not remaining and len(browser.opened) == 16
+        assert not remaining and len(browser.opened) == 8
         for entry in w.session.entries:  # 残りの項目もリンク先が正しい
             w.zukan.detail.entry = entry
-            w.zukan.detail._open_link()
-            assert not entry.url or browser.opened[-1] == entry.url
+            if entry.url:
+                w.zukan.detail._open_link()
+                assert browser.opened[-1] == entry.url
     finally:
         QDesktopServices.unsetUrlHandler("https")
     w.close()
@@ -236,7 +235,7 @@ def test_old_save_is_carried_over_and_links_open(app, tmp_path):
 def test_every_entry_has_readable_art(app):
     for entry in load_catalog():
         path = art._file(entry)
-        assert (path is None) == (entry.id == "cursor"), entry.id
+        assert (path is None) == (entry.id in ("cursor", "natto-10000")), entry.id
         assert path is None or QImageReader(str(path)).size().width() >= 300
 
 
@@ -247,8 +246,126 @@ def test_heading_without_url_is_plain(app, tmp_path):
         w.session.state.hatches.append(Hatch(entry.id, "2026-12-27T00:00:00+09:00", 1, [], "", ""))
     title = w.zukan.detail.title
     w.zukan.detail.open(normal)
-    assert "<a href" in title.text() and title.toolTip()
+    assert "<a href" in title.text() and "↗" in title.text() and title.toolTip()
     w.zukan.detail.open(reward)  # リンクのある項目の後でも、普通の見出しに戻る
-    assert title.text() == f"No.082  {reward.name}" and not title.toolTip()
-    assert title.textFormat() == Qt.TextFormat.PlainText and w.zukan.detail.link.isHidden()
+    assert title.text() == f"No.099  {reward.name}" and not title.toolTip()
+    assert title.textFormat() == Qt.TextFormat.PlainText
+    w.close()
+
+
+TONE = np.sin(np.arange(44100, dtype=np.float32) * 0.1) * 0.3
+
+
+def old_window(tmp_path, speed=1.0):
+    shutil.copy(Path(__file__).parent / "data" / "save-82-entries.json", tmp_path / "save.json")
+    w = window_for(tmp_path, speed)
+    w.show()
+    w.session.set_track(Track("流れている曲"))
+    return w
+
+
+def click_tile(w, entry_id):
+    row = [e.id for e in w.session.entries].index(entry_id)
+    item = w.zukan.list.item(row)
+    w.zukan.list.scrollToItem(item)
+    QTest.mouseClick(w.zukan.list.viewport(), Qt.MouseButton.LeftButton,
+                     pos=w.zukan.list.visualItemRect(item).center())
+
+
+def fuse(w, *ids):
+    w.zukan_button.click()
+    w.zukan.pick_button.click()
+    for entry_id in ids:
+        click_tile(w, entry_id)
+    w.zukan.fuse_button.click()
+
+
+def test_fusing_replaces_cracked_egg_and_is_recorded(app, tmp_path):
+    w = old_window(tmp_path)
+    s, before = w.session, len(w.session.state.hatches)
+    assert s.state.egg.progress == 0.55 and s.state.egg.parents == []
+    assert w.egg.cracks.count > 0
+
+    # 選び方: 未発見は選べず、同じものは取り消し、2種類そろうまで配合できない
+    w.zukan_button.click()
+    w.zukan.pick_button.click()
+    for entry_id, picked in (("mug", []), ("natto", ["natto"]), ("natto", []), ("natto", ["natto"]),
+                             ("home", ["natto", "home"]), ("natto-mixer", ["natto", "natto-mixer"])):
+        click_tile(w, entry_id)
+        assert w.zukan.delegate.picked == picked
+        assert w.zukan.fuse_button.isEnabled() == (len(picked) == 2)
+    assert w.zukan.currentIndex() == 0
+    QTest.mouseClick(w.zukan.fuse_button, Qt.MouseButton.LeftButton)
+
+    # ひびの入った卵は一言残し、その間の音は新しい卵に入らない
+    assert w.pages.currentIndex() == 0 and not w.zukan.picking
+    assert s.showing_farewell and w.egg.farewell
+    s.feed(TONE)
+    egg = s.state.egg
+    assert (egg.progress, egg.seconds, egg.tracks, sum(egg.bands)) == (0, 0, [], 0)
+    wait(lambda: not s.showing_farewell)
+    assert not w.egg.farewell and w.egg.cracks.count == 0
+    assert w.egg.caption == "配合卵：納豆 ＋ 夢の納豆撹拌機"
+    s.feed(TONE)
+    assert [t.title for t in egg.tracks] == ["流れている曲"] and egg.progress > 0
+    assert len(s.state.hatches) == before  # 材料の発見や履歴は減らない
+    w.close()
+
+    # 終了しても配合卵のまま再開し、孵化した回に配合が残る
+    w = window_for(tmp_path, speed=1000)
+    s = w.session
+    assert s.state.egg.parents == ["natto", "natto-mixer"] and s.state.egg.progress == egg.progress
+    assert w.egg.caption
+    s.rng.choices = lambda pool, weights: [next((e for e in pool if getattr(e, "id", "") == "natto-10000"), pool[0])]
+    limited = w.zukan.list.item([e.id for e in s.entries].index("natto-10000"))
+    assert limited.isHidden()
+    s.set_track(Track("続きの曲"))
+    s.feed(TONE)
+    hatch = s.state.hatches[-1]
+    assert hatch.entry_id == "natto-10000" and hatch.parents == ["natto", "natto-mixer"]
+    assert s.state.egg.parents == []  # 次は通常の卵
+    assert not limited.isHidden() and w.zukan.count_label.text() == "発見 7 / 99　配合限定 1"
+    w.zukan.detail.open(s.by_id["natto-10000"])
+    assert w.zukan.detail.fusion.text() == "配合：納豆 ＋ 夢の納豆撹拌機"
+    assert w.zukan.detail.title.text() == "配合No.01  一万回混ぜられた納豆"
+    w.zukan.detail.open(s.by_id["home"])  # 通常の回には出さない
+    assert w.zukan.detail.fusion.isHidden()
+    s._start_next()
+    assert w.egg.caption == ""
+    w.close()
+    assert Store(tmp_path).load()[0].hatches[-1].parents == ["natto", "natto-mixer"]
+
+
+def test_fusing_uncracked_egg_swaps_at_once(app, tmp_path):
+    w = old_window(tmp_path)
+    fuse(w, "dumbbell", "red-carpet")
+    wait(lambda: not w.session.resting)
+    first = w.session.state.egg
+    fuse(w, "red-carpet", "dumbbell")  # 同じ組み合わせも繰り返せる
+    assert not w.session.resting and not w.egg.farewell
+    assert w.session.state.egg is not first and w.egg._seed == w.session.state.egg.seed
+    w.close()
+
+
+def test_fusing_while_result_is_shown(app, tmp_path):
+    w = old_window(tmp_path, speed=1000)
+    s = w.session
+    s.feed(TONE)
+    assert s.showing_result
+    fuse(w, "dumbbell", "red-carpet")
+    assert s.showing_result and not s.showing_farewell and w.egg.result  # 結果は出し切る
+    s._start_next()
+    assert s.state.egg.parents == ["dumbbell", "red-carpet"] and w.egg.caption
+    assert w.egg.cracks.count == 0
+    w.close()
+
+
+def test_save_from_82_entry_version(app, tmp_path):
+    w = old_window(tmp_path)
+    s = w.session
+    assert not s.startup_message and len(s.state.hatches) == 8
+    assert s.by_id["effective-kyomu"].label == "No.099" and s.state.is_new_kind("effective-kyomu")
+    assert w.zukan.count_label.text() == "発見 7 / 99"
+    assert [len(s.state.of(i)) for i in ("dumbbell", "profile", "weather-silica")] == [2, 1, 0]
+    assert s.state.egg.seconds == 100 and s.state.egg.tracks[0].title == "三曲目"
     w.close()

@@ -1,0 +1,175 @@
+{
+ "version": 1,
+ "egg": {
+  "progress": 0.55,
+  "seconds": 100,
+  "bands": [
+   40,
+   20,
+   10,
+   10,
+   5,
+   5,
+   5,
+   5
+  ],
+  "impact": 3,
+  "last_impact_low": true,
+  "tracks": [
+   {
+    "title": "三曲目",
+    "artist": "",
+    "album": "",
+    "path": "",
+    "seconds": 100.0
+   }
+  ],
+  "seed": 11
+ },
+ "hatches": [
+  {
+   "entry_id": "profile",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "（仮）なぜ私が一枚絵なのか",
+   "seen": true
+  },
+  {
+   "entry_id": "natto",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "（仮）なぜ私が納豆なのか",
+   "seen": true
+  },
+  {
+   "entry_id": "dumbbell",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "なぜ私がダンベルなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "red-carpet",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "（仮）なぜ私がレッドカーペットなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "natto-mixer",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "（仮）なぜ私が夢の納豆撹拌機なのか",
+   "seen": true
+  },
+  {
+   "entry_id": "home",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "（仮）なぜ私が一枚絵なのか",
+   "seen": true
+  },
+  {
+   "entry_id": "dumbbell",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "なぜ私がダンベルなのか",
+   "seen": true
+  },
+  {
+   "entry_id": "effective-kyomu",
+   "at": "2026-12-27T09:08:02+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "最後の一撃は、異常に元気な低音だった。",
+   "remark": "（仮）なぜ私がEffective 虚無++なのか",
+   "seen": false
+  }
+ ],
+ "opened": [
+  "profile",
+  "natto",
+  "dumbbell",
+  "red-carpet",
+  "natto-mixer",
+  "home"
+ ]
+}

@@ -1,0 +1,6 @@
+{
+  "recipes": [
+    {"pair": ["dumbbell", "red-carpet"], "boost": {"home": 25}},
+    {"pair": ["natto", "natto-mixer"], "add": {"natto-10000": 25}}
+  ]
+}

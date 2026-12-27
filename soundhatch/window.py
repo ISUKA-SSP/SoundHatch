@@ -163,6 +163,7 @@ class MainWindow(QMainWindow):
         session.frame.connect(self._on_frame)
         session.hatched.connect(self._on_hatched)
         session.next_egg.connect(self._on_next_egg)
+        self.zukan.fuse_requested.connect(self._fuse)
         self.zukan.currentChanged.connect(self._update_zukan_button)
 
         if session.state.hatches:
@@ -264,16 +265,27 @@ class MainWindow(QMainWindow):
     def _sync_egg(self) -> None:
         egg = self.session.state.egg
         self.egg.set_egg(egg.seed, egg.progress)
+        self.egg.caption = f"配合卵：{self.zukan.names(egg.parents)}" if egg.parents else ""
+        self.egg.update()
 
     def _on_frame(self, frame) -> None:
         self.egg.on_frame(frame)
-        if not self.session.showing_result:
+        if not self.session.resting:
             self.egg.grow(self.session.state.egg.progress, frame)
 
     def _on_hatched(self, entry, hatch) -> None:
         self.egg.show_result(entry, hatch, len(self.session.state.of(entry.id)) == 1)
         self.zukan.refresh()
         self._update_zukan_button()
+
+    def _fuse(self, first: str, second: str) -> None:
+        cracked = not self.session.resting and self.egg.cracks.count > 0
+        self.session.fuse(first, second, cracked)
+        if cracked:
+            self.egg.show_farewell()
+        elif not self.session.resting:
+            self._sync_egg()
+        self._toggle_zukan()  # 卵の画面へ
 
     def _on_next_egg(self) -> None:
         self.egg.clear_result()
