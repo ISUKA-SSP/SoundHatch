@@ -8,11 +8,14 @@ import numpy as np
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .analysis import Analyzer, Frame
-from .model import Egg, Entry, Hatch, Track, draw, load_recipes, load_texts, make_hatch
+from .model import (Egg, Entry, Hatch, Track, draw, egg_category, find_recipe, load_categories,
+                    load_recipes, load_texts, make_hatch)
 from .store import Store
 
 RESULT_MS = 3000
 FAREWELL_MS = 2500
+PLAIN_SHELL = "#efe2c8"
+GOLD_SHELL = "#f2bd2c"
 AUTOSAVE_MS = 10000
 
 
@@ -30,6 +33,7 @@ class Session(QObject):
         self.speed = speed
         self.rng = random.Random()
         self.recipes = load_recipes(entries)
+        self.categories = load_categories(entries)
         self.texts = load_texts()
         self.state, self.startup_message = store.load()
         self.analyzer = Analyzer()
@@ -84,6 +88,17 @@ class Session(QObject):
 
     def found(self) -> set[str]:
         return {h.entry_id for h in self.state.hatches}
+
+    def egg_look(self) -> tuple[str, str]:
+        """今の卵の種類名と殻の色。保存した2種類から毎回求めるので、再開しても変わらない。"""
+        parents = self.state.egg.parents
+        recipe = find_recipe(parents, self.recipes)
+        if recipe and recipe.gold:
+            return "金卵", GOLD_SHELL
+        category = egg_category(self.entries, parents, self.recipes)
+        if category:
+            return f"{category}の卵", self.categories[category]
+        return ("配合卵" if parents else ""), PLAIN_SHELL
 
     def fuse(self, first: str, second: str, cracked: bool) -> None:
         """今の卵を配合卵に替える。ひびが入っていたら、去り際の一言の後で次の卵を始める。"""

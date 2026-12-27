@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QListWidgetItem, QPushButton
                                QVBoxLayout, QWidget)
 
 from . import art
-from .model import FUSION, Entry
+from .model import FUSION, GOLD, RARITY_WEIGHTS, Entry
 from .session import Session
 from .widgets import SmoothList
 
@@ -104,6 +104,7 @@ class Detail(QWidget):
         self.position = 0
         self.picture = Picture()
         self.title, self.description = text_label("heading"), text_label()
+        self.kind = text_label("muted")
         self.title.linkActivated.connect(self._open_link)
         self.older = QPushButton("◁", clicked=lambda: self._move(-1))
         self.newer = QPushButton("▷", clicked=lambda: self._move(1))
@@ -124,6 +125,7 @@ class Detail(QWidget):
         inner.setSpacing(10)
         inner.addWidget(self.picture)
         inner.addWidget(self.title)
+        inner.addWidget(self.kind)
         inner.addWidget(self.description)
         inner.addLayout(switch)
         for widget in (self.meta, self.fusion, self.excuse, self.remark, self.tracks):
@@ -142,6 +144,11 @@ class Detail(QWidget):
         self.picture.pixmap = art.picture(entry)
         self.picture.update()
         self._show_title(entry)
+        kinds = [f"レア度 {entry.rarity}"] if entry.rarity in RARITY_WEIGHTS else ["金卵限定"] if entry.rarity == GOLD else []
+        if entry.category:
+            kinds.append(f"カテゴリ：{entry.category}")
+        self.kind.setText("　".join(kinds))
+        self.kind.setVisible(bool(kinds))
         self.description.setText(entry.description)
         self.description.setVisible(bool(entry.description))
         self.session.open_kind(entry.id)

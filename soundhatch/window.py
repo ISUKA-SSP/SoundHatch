@@ -265,7 +265,8 @@ class MainWindow(QMainWindow):
     def _sync_egg(self) -> None:
         egg = self.session.state.egg
         self.egg.set_egg(egg.seed, egg.progress)
-        self.egg.caption = f"配合卵：{self.zukan.names(egg.parents)}" if egg.parents else ""
+        name, self.egg.shell = self.session.egg_look()
+        self.egg.caption = f"{name}：{self.zukan.names(egg.parents)}" if egg.parents else ""
         self.egg.update()
 
     def _on_frame(self, frame) -> None:

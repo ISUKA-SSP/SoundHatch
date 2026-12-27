@@ -1,0 +1,237 @@
+{
+ "version": 1,
+ "egg": {
+  "progress": 0.4,
+  "seconds": 90,
+  "bands": [
+   40.0,
+   20.0,
+   10.0,
+   10.0,
+   5.0,
+   5.0,
+   0.0,
+   0.0
+  ],
+  "impact": 3,
+  "last_impact_low": false,
+  "tracks": [
+   {
+    "title": "三曲目",
+    "artist": "",
+    "album": "",
+    "path": "",
+    "seconds": 90.0
+   }
+  ],
+  "seed": 11,
+  "parents": [
+   "ikwembu",
+   "gemini-skeleton"
+  ],
+  "last_impact": 0.0,
+  "since_impact": 1000000.0,
+  "level_seconds": 0.0,
+  "level_sum": 0.0,
+  "level_square": 0.0
+ },
+ "hatches": [
+  {
+   "entry_id": "profile",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "予定していた存在は二度寝しているため、代理で出てきました。",
+   "remark": "（仮）なぜ私が一枚絵なのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "ikwembu",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "何になるかは、出てから決めるつもりでした。",
+   "remark": "（仮）なぜ私がikwembuなのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "gemini-skeleton",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "ただそこにあったから、生まれました。",
+   "remark": "（仮）なぜ私がGeminiマスコット「骨格標本」なのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "mug",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "殻のほうが先に限界を迎えました。",
+   "remark": "（仮）なぜ私がマグカップなのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "coffee-maker",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "殻の外に用があった。用件は忘れた。",
+   "remark": "（仮）なぜ私がコーヒーメーカーなのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "natto",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "温めすぎたせいで、ちょっと方向性が変わりました。",
+   "remark": "（仮）なぜ私が納豆なのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "natto-mixer",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "今日はこれだけです。",
+   "remark": "（仮）なぜ私が夢の納豆撹拌機なのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "natto-10000",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "予定していた存在は二度寝しているため、代理で出てきました。",
+   "remark": "（仮）なぜ私が一万回混ぜられた納豆なのか",
+   "seen": true,
+   "parents": [
+    "natto",
+    "natto-mixer"
+   ]
+  },
+  {
+   "entry_id": "mag-kaiwa",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "仕様書が3行目までしか読めなかったので、勘で孵化しました。",
+   "remark": "（仮）なぜ私が一枚絵なのか",
+   "seen": true,
+   "parents": []
+  },
+  {
+   "entry_id": "mug",
+   "at": "2026-12-27T11:12:35+00:00",
+   "seconds": 175.5,
+   "tracks": [
+    {
+     "title": "一曲目",
+     "artist": "歌い手",
+     "album": "盤",
+     "path": "C:/Music/1.mp3",
+     "seconds": 175.5
+    }
+   ],
+   "excuse": "何になるかは、出てから決めるつもりでした。",
+   "remark": "（仮）なぜ私がマグカップなのか",
+   "seen": true,
+   "parents": [
+    "ikwembu",
+    "mug"
+   ]
+  }
+ ],
+ "opened": [
+  "profile",
+  "ikwembu",
+  "gemini-skeleton",
+  "mug",
+  "coffee-maker",
+  "natto",
+  "natto-mixer",
+  "natto-10000",
+  "mug"
+ ]
+}

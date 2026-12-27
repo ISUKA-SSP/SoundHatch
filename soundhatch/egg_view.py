@@ -12,7 +12,7 @@ from . import art
 from .analysis import BANDS, IMPACT_FULL_DB, IMPACT_RISE_DB, SILENCE_DB, Frame
 from .cracks import EGG, STROKES, CrackDisplay, make_strokes
 from .model import Entry, Hatch
-from .session import FAREWELL_MS
+from .session import FAREWELL_MS, GOLD_SHELL, PLAIN_SHELL
 from .widgets import draw_lines
 
 BAR_COLORS = [QColor.fromHsv(round(20 + 52 * i / (BANDS - 1)), 170, 236) for i in range(BANDS)]
@@ -33,6 +33,7 @@ class EggView(QWidget):
         self._strokes: list[list[QPointF]] = []
         self.cracks = CrackDisplay()
         self.remark = ""
+        self.shell = PLAIN_SHELL
         self.caption = ""       # 配合卵なら、配合した2種類
         self.farewell = False   # 配合で交代した卵が退場し、一言を残している
         self._leaving = QPixmap()  # 交代を決めた瞬間の卵の絵
@@ -198,8 +199,17 @@ class EggView(QWidget):
 
     def _draw_egg(self, p: QPainter) -> None:
         shell = QRadialGradient(-34, -52, 210)
-        shell.setColorAt(0, QColor("#fffaf0"))
-        shell.setColorAt(1, QColor("#d9c7a6"))
+        base = QColor(self.shell)
+        if self.shell == PLAIN_SHELL:
+            shell.setColorAt(0, QColor("#fffaf0"))
+            shell.setColorAt(1, QColor("#d9c7a6"))
+        elif self.shell == GOLD_SHELL:  # 金属らしく、明暗の差を大きくする
+            for at, color in ((0, "#fffbe0"), (0.22, "#ffdf6b"), (0.55, GOLD_SHELL), (0.8, "#a86c0c"), (1, "#e0a62a")):
+                shell.setColorAt(at, QColor(color))
+        else:
+            shell.setColorAt(0, base.lighter(128))
+            shell.setColorAt(0.35, base)
+            shell.setColorAt(1, base.darker(145))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(shell)
         p.drawPath(EGG)
@@ -246,7 +256,7 @@ class EggView(QWidget):
                 zigzag.lineTo(9 if i % 2 else -9, y)
             zigzag.lineTo(side * 140, 150)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#e9dcc1"))
+            p.setBrush(QColor(self.shell))
             p.drawPath(EGG.intersected(zigzag))
             p.restore()
 

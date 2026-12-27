@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication
 from soundhatch import art
 from soundhatch.model import Hatch, Track, load_catalog
 from soundhatch.player import Player
-from soundhatch.session import Session
+from soundhatch.session import GOLD_SHELL, PLAIN_SHELL, Session
 from soundhatch.store import Store
 from soundhatch.window import MainWindow
 
@@ -305,7 +305,7 @@ def test_fusing_replaces_cracked_egg_and_is_recorded(app, tmp_path):
     assert (egg.progress, egg.seconds, egg.tracks, sum(egg.bands)) == (0, 0, [], 0)
     wait(lambda: not s.showing_farewell)
     assert not w.egg.farewell and w.egg.cracks.count == 0
-    assert w.egg.caption == "配合卵：納豆 ＋ 夢の納豆撹拌機"
+    assert w.egg.caption == "配合卵：納豆 ＋ 夢の納豆撹拌機" and w.egg.shell == PLAIN_SHELL
     s.feed(TONE)
     assert [t.title for t in egg.tracks] == ["流れている曲"] and egg.progress > 0
     assert len(s.state.hatches) == before  # 材料の発見や履歴は減らない
@@ -412,4 +412,52 @@ def test_cracked_egg_leaves_sideways_while_music_plays(app, tmp_path):
     assert abs(sum(x for x, _ in pixels) / len(pixels) - view.width() / 2) < 6
     wait(lambda: w.session.state.egg.seconds > 0)
     assert w.session.state.egg.parents == ["dumbbell", "red-carpet"]
+    w.close()
+
+
+def test_gold_and_colored_eggs_resume_after_restart(app, tmp_path):
+    """99件版で育成中だった卵と履歴を引き継ぎ、金卵・色卵のまま再開する。"""
+    shutil.copy(Path(__file__).parent / "data" / "save-99-entries.json", tmp_path / "save.json")
+    w = window_for(tmp_path, speed=1000)
+    s = w.session
+    w.show()
+    assert not s.startup_message and len(s.state.hatches) == 10
+    assert s.state.hatches[-1].parents == ["ikwembu", "mug"] and s.state.is_new_kind("mag-kaiwa")
+    assert w.zukan.count_label.text() == "発見 8 / 99　配合限定 1"
+    assert s.state.egg.progress == 0.4 and s.state.egg.seconds == 90
+    assert w.egg.shell == GOLD_SHELL and w.egg.caption.startswith("金卵：ikwembu ＋ ")
+    w.close()
+
+    w = window_for(tmp_path, speed=1000)  # もう一度起動しても同じ金卵
+    s = w.session
+    w.show()
+    assert w.egg.shell == GOLD_SHELL and s.state.egg.progress == 0.4
+    s.set_track(Track("曲"))
+    s.feed(TONE)
+    assert s.state.hatches[-1].entry_id == "mag-gimon"
+    assert s.state.hatches[-1].parents == ["ikwembu", "gemini-skeleton"]
+    assert w.egg.shell == GOLD_SHELL  # 結果の殻は割れた卵の色
+    s._start_next()
+    assert w.egg.shell == PLAIN_SHELL and not w.egg.caption
+
+    fuse(w, "coffee-maker", "mug")
+    color = s.categories["LivingAgent開発記録"]
+    assert w.egg.shell == color and w.egg.caption == "LivingAgent開発記録の卵：コーヒーメーカー ＋ マグカップ"
+    s.speed = 1
+    s.feed(TONE)
+    progress = s.state.egg.progress
+    w.close()
+    w = window_for(tmp_path, speed=1)
+    assert w.egg.shell == color and w.session.state.egg.progress == progress > 0
+    assert w.egg.caption.startswith("LivingAgent開発記録の卵：")
+    w.close()
+
+
+def test_detail_shows_rarity_and_category(app, tmp_path):
+    w = window_for(tmp_path, speed=1)
+    for entry_id, text in (("ikwembu", "レア度 R　カテゴリ：日常疑問研究所"), ("isuka-self", "レア度 N"),
+                           ("mag-kaiwa", "金卵限定"), ("effective-kyomu", "")):
+        w.session.state.hatches.append(Hatch(entry_id, "2026-12-27T00:00:00+09:00", 1, [], "", ""))
+        w.zukan.detail.open(w.session.by_id[entry_id])
+        assert w.zukan.detail.kind.text() == text and w.zukan.detail.kind.isHidden() == (not text)
     w.close()

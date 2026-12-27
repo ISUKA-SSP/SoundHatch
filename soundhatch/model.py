@@ -16,8 +16,10 @@ HERE = Path(__file__).parent
 # --- 試作で調整する値 -------------------------------------------------
 BASE_SECONDS = 240.0      # 強弱のない音だけで孵るまでの秒数。普通の曲で約3分を狙う
 IMPACT_PROGRESS = 0.02    # 最大の衝撃1回で進む割合
-RARITY_WEIGHTS = {"normal": 95.0, "rare": 5.0}
-COMPLETE = "complete"     # 抽選には入らず、通常の種類を全部見つけた次の卵で孵る
+RARITY_WEIGHTS = {"N": 92.0, "R": 8.0}  # 通常抽選。先にこの割合でレア度を引く
+CATEGORY_BONUS = 3.0      # 色卵: 引いたレア度の中で、同じカテゴリの重みを何倍にするか
+GOLD = "gold"             # 抽選には入らず、決まった組み合わせの金卵からだけ孵る
+COMPLETE = "complete"     # 抽選には入らず、N・R・金卵の全種類を見つけた次の、金卵以外の卵で孵る
 FUSION = "fusion"         # 配合限定。レシピが追加したときだけ抽選に入る
 AFFINITY_BONUS = 2.0      # 相性が最高のとき、重みは 1+この値 倍
 
@@ -47,6 +49,7 @@ class Entry:
     rarity: str
     weight: float
     affinity: str     # low / mid / high / punch / calm。空なら音に左右されない
+    category: str     # 空なら「なし」
 
     @property
     def label(self) -> str:
@@ -58,6 +61,7 @@ class Recipe:
     pair: frozenset[str]
     boost: dict[str, float]  # 既存の候補の重みを何倍にするか
     add: dict[str, float]    # 配合限定の候補と、その重み（通常の1種類は1）
+    gold: str = ""           # 金卵なら、確定で孵る種類
 
 
 def load_catalog(path: Path = HERE / "catalog.json") -> list[Entry]:
@@ -72,19 +76,30 @@ def load_catalog(path: Path = HERE / "catalog.json") -> list[Entry]:
     return entries
 
 
+def load_categories(entries: list[Entry], path: Path = HERE / "catalog.json") -> dict[str, str]:
+    """カテゴリ名と、色卵の殻の色。"""
+    colors = json.loads(path.read_text("utf-8"))["categories"]
+    missing = {e.category for e in entries} - {""} - set(colors)
+    if missing:
+        raise ValueError(f"catalog.json の categories に色がありません: {', '.join(sorted(missing))}")
+    return colors
+
+
 def load_recipes(entries: list[Entry], path: Path = HERE / "recipes.json") -> list[Recipe]:
     rarity = {e.id: e.rarity for e in entries}
     recipes: list[Recipe] = []
     for raw in json.loads(path.read_text("utf-8"))["recipes"]:
-        recipe = Recipe(frozenset(raw["pair"]), raw.get("boost", {}), raw.get("add", {}))
+        recipe = Recipe(frozenset(raw["pair"]), raw.get("boost", {}), raw.get("add", {}), raw.get("gold", ""))
         where = f"recipes.json の {' + '.join(raw['pair'])}"
-        unknown = [i for i in (*recipe.pair, *recipe.boost, *recipe.add) if i not in rarity]
+        unknown = [i for i in (*recipe.pair, *recipe.boost, *recipe.add, *filter(None, [recipe.gold])) if i not in rarity]
         if unknown:
             raise ValueError(f"{where}: 図鑑にないidです: {', '.join(unknown)}")
         if len(raw["pair"]) != 2 or len(recipe.pair) != 2:
             raise ValueError(f"{where}: 異なる2種類を指定してください")
         if any(rarity[i] != FUSION for i in recipe.add):
             raise ValueError(f"{where}: add には rarity が {FUSION} の項目だけを書けます")
+        if recipe.gold and (rarity[recipe.gold] != GOLD or recipe.boost or recipe.add):
+            raise ValueError(f"{where}: gold には rarity が {GOLD} の項目を、単独で書いてください")
         if any(w < 0 for w in (*recipe.boost.values(), *recipe.add.values())):
             raise ValueError(f"{where}: 重みは0以上にしてください")
         if any(r.pair == recipe.pair for r in recipes):
@@ -191,22 +206,40 @@ class Hatch:
     parents: list[str] = field(default_factory=list)
 
 
+def find_recipe(parents: list[str], recipes: list[Recipe]) -> Recipe | None:
+    return next((r for r in recipes if r.pair == set(parents)), None)
+
+
+def egg_category(entries: list[Entry], parents: list[str], recipes: list[Recipe]) -> str:
+    """色卵ならそのカテゴリ。金卵などレシピのある組み合わせと、カテゴリが揃わないものは空。"""
+    if not parents or find_recipe(parents, recipes):
+        return ""
+    categories = {e.id: e.category for e in entries}
+    first, second = (categories.get(i, "") for i in parents)
+    return first if first == second else ""
+
+
 def chances(entries: list[Entry], egg: Egg, tier: str, recipes: list[Recipe] = ()) -> list[tuple[Entry, float]]:
     """1つのレア度の中での候補と重み。音との相性と、配合のレシピを反映する。"""
     features = egg.features()
-    recipe = next((r for r in recipes if r.pair == set(egg.parents)), None)
+    recipe = find_recipe(egg.parents, recipes)
+    category = egg_category(entries, egg.parents, recipes)
     boost, add = (recipe.boost, recipe.add) if recipe else ({}, {})
-    pool = [(e, e.weight * boost.get(e.id, 1.0)) for e in entries if e.rarity == tier]
-    if tier == "normal":
+    pool = [(e, e.weight * boost.get(e.id, 1.0) * (CATEGORY_BONUS if category and e.category == category else 1.0))
+            for e in entries if e.rarity == tier]
+    if tier == "N":
         pool += [(e, add[e.id]) for e in entries if e.id in add]
     return [(e, w * (1 + AFFINITY_BONUS * features.get(e.affinity, 0.0))) for e, w in pool]
 
 
 def draw(entries: list[Entry], egg: Egg, rng: random.Random, found: set[str] = frozenset(),
          recipes: list[Recipe] = ()) -> Entry:
-    """レア度を先に抽選し、その枠の中で音との相性や配合に応じて選ぶ。"""
+    """レア度を先に抽選し、その枠の中で音との相性や配合に応じて選ぶ。金卵は抽選しない。"""
+    recipe = find_recipe(egg.parents, recipes)
+    if recipe and recipe.gold:
+        return next(e for e in entries if e.id == recipe.gold)
     rewards = [e for e in entries if e.rarity == COMPLETE and e.id not in found]
-    if rewards and all(e.id in found for e in entries if e.rarity in RARITY_WEIGHTS):
+    if rewards and all(e.id in found for e in entries if e.rarity in (*RARITY_WEIGHTS, GOLD)):
         return rewards[0]
     tiers = [r for r in RARITY_WEIGHTS if any(e.rarity == r for e in entries)]
     tier = rng.choices(tiers, [RARITY_WEIGHTS[r] for r in tiers])[0]
