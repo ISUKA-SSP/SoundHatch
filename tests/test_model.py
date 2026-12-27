@@ -304,9 +304,10 @@ def test_remarks_are_dedicated_or_common():
         seen = {make_hatch(entry, Egg(), texts, rng).remark for _ in range(100)}
         if entry.kind == "title":  # 記事枠は表が空欄なので、共通の4本から
             assert seen == COMMON_REMARKS, entry.id
-        elif entry.id in ("vincent", "effective-kyomu"):  # 表が空欄の個別枠は仮の文のまま
-            assert seen == {f"（仮）なぜ私が{entry.name}なのか"}
         else:
             assert len(seen) == 1 and not seen & COMMON_REMARKS and "（仮）" not in seen.pop(), entry.id
             dedicated += 1
-    assert dedicated == 39
+    assert dedicated == 41
+    assert texts["remarks"]["vincent"] == ["ご連絡ありがとうございます。担当者からの返信をお待ちください。"]
+    assert texts["remarks"]["effective-kyomu"] == ["ここまで集めて、ようやく何も得られなかった。"]
+    assert texts["remarks"]["natto-10000"] == ["途中から、豆の数が分からなくなった。"]

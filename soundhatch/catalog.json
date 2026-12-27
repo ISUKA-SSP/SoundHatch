@@ -100,6 +100,6 @@
     {"id": "kanji-article", "kind": "title", "source": "今年の漢字", "name": "今年の漢字を一文字選んだら、読めない字ができた", "description": "一文字選ぶ？ならば、すべてを集めて一文字にすればよい。", "url": "", "rarity": "N", "weight": 1, "affinity": "", "category": "イスカの雑記"},
     {"id": "year-end", "kind": "title", "source": "大晦日記事", "name": "肉離れした広背筋に、Geminiが名前を付けた一年", "description": "2026年もお世話になりました。", "url": "", "rarity": "N", "weight": 1, "affinity": "", "category": "イスカの雑記"},
     {"id": "effective-kyomu", "kind": "motif", "source": "コンプリート報酬 / Effective 虚無++", "name": "Effective 虚無++", "description": "何も生まない、何も生まれない。それゆえに完全。", "url": "", "rarity": "complete", "weight": 1, "affinity": "", "category": ""},
-    {"id": "natto-10000", "kind": "motif", "source": "納豆 / 一万回混ぜられた納豆", "name": "一万回混ぜられた納豆", "description": "途中から、豆の数が分からなくなった。", "url": "https://note.com/pure_bonobo9381/n/n4ee0311210c2", "rarity": "fusion", "weight": 0, "affinity": "", "category": ""}
+    {"id": "natto-10000", "kind": "motif", "source": "納豆 / 一万回混ぜられた納豆", "name": "一万回混ぜられた納豆", "description": "一万回混ぜた納豆。見た目から原材料を当てるのは難しい。", "url": "https://note.com/pure_bonobo9381/n/n4ee0311210c2", "rarity": "fusion", "weight": 0, "affinity": "", "category": ""}
   ]
 }
