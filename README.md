@@ -29,6 +29,7 @@ py -m venv .venv
 | 配合のレシピと重み | `soundhatch/recipes.json` |
 | 卵の進む速さ・確率 | `soundhatch/model.py` の先頭 |
 | 画面のひびの本数・走る条件・速さ | `soundhatch/cracks.py` の先頭 |
+| シリカとステラがヘッドホンを着け外しする間合い・大きさ | `soundhatch/listeners.py` の先頭 |
 | 無音や衝撃の閾値・帯域 | `soundhatch/analysis.py` の先頭 |
 
 相性（`affinity`）は `low` / `mid` / `high`（低・中・高音）、`punch`（強弱が激しい）、`calm`（強弱が少ない）です。空欄なら音に左右されません。今は最初の8件だけに仮の割り当てがあります。

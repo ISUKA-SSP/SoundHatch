@@ -8,7 +8,7 @@ from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
-from . import art
+from . import art, listeners
 from .analysis import BANDS, IMPACT_FULL_DB, IMPACT_RISE_DB, SILENCE_DB, Frame
 from .cracks import EGG, STROKES, CrackDisplay, make_strokes
 from .model import Entry, Hatch
@@ -43,6 +43,7 @@ class EggView(QWidget):
         self.result: tuple[Entry, Hatch, bool] | None = None
         self._levels = np.zeros(BANDS)
         self._targets = np.zeros(BANDS)
+        self.pose = listeners.Pose()  # シリカとステラ
         self._shake = 0.0
         self._rise = 0.0         # 衝撃メーターの表示(dB)
         self._hit_at = -1e9      # 最後に閾値を越えた時刻(ms)
@@ -76,6 +77,10 @@ class EggView(QWidget):
         self._rise = max(self._rise, frame.rise)
         if frame.impact:
             self._hit_at = self._now()
+
+    def listen(self) -> None:
+        """卵の育成に使う音が入った。"""
+        self.pose.hear(self._now())
 
     def quiet(self) -> None:
         self._targets = np.zeros(BANDS)
@@ -115,6 +120,7 @@ class EggView(QWidget):
         moving = (np.abs(self._targets - self._levels).max() > 0.002 or self._shake > 0.01
                   or self._rise > 0.05 or now - self._hit_at < FLASH_MS + 50
                   or self.cracks.running(now - 50))  # 走り終わりの1枚まで描く
+        moving = self.pose.advance(now) or moving
         self._levels += (self._targets - self._levels) * (1 - 0.65 ** steps)
         self._shake *= 0.86 ** steps
         self._rise *= 0.88 ** steps
@@ -124,8 +130,12 @@ class EggView(QWidget):
     def _layout(self) -> tuple[float, float, float]:
         """卵の拡大率、地面の高さ、卵の領域の下端（その下はスペクトラム）。"""
         stage = self.height() - max(84.0, min(150.0, self.height() * 0.22)) - 14
-        scale = min(self.width() / 340, (stage - TOP) / STAGE)
+        scale = min(self.width() / 440, (stage - TOP) / STAGE)  # 左右にシリカとステラの場所を残す
         return scale, TOP + (stage - TOP - STAGE * scale) / 2 + 280 * scale, stage
+
+    def listener_places(self) -> tuple[QRectF, QRectF]:
+        scale, ground, _ = self._layout()
+        return listeners.places(self.width(), EGG_BOX.width() / 2 * scale, ground + 12 * scale, scale)
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -147,6 +157,8 @@ class EggView(QWidget):
             p.drawEllipse(middle, radius * scale, radius * scale)
         spectrum = QRectF(16, stage, width - 32, height - stage - 14)
         self._draw_spectrum(p, spectrum)
+        if not self.result:  # 結果のときは、開いた殻の手前に描く
+            listeners.draw(p, self.listener_places(), self.pose.frame)
         if self.farewell:
             self._draw_farewell(p, scale, ground)
             return
@@ -269,20 +281,25 @@ class EggView(QWidget):
             p.drawPath(EGG.intersected(zigzag))
             p.restore()
 
+        spots = self.listener_places()
+        listeners.draw(p, spots, self.pose.frame)
         picture = art.picture(entry)
-        box_w, box_h = (300, 190) if entry.kind == "title" else (210, 210)
-        fit = min(box_w * scale / picture.width(), box_h * scale / picture.height()) * (0.3 + 0.7 * ease)
+        base, box_w, box_h = ground - 20 * scale, 210 * scale, 210 * scale
+        if entry.kind == "title":  # 横長の絵は、シリカとステラに重ならないよう頭の上に出す
+            base = min(s.top() for s in spots) - 8
+            box_w, box_h = min(400 * scale, self.width() - 32), base - TOP
+        fit = min(box_w / picture.width(), box_h / picture.height()) * (0.3 + 0.7 * ease)
         w, h = picture.width() * fit, picture.height() * fit
         p.setOpacity(ease)
-        p.drawPixmap(QRectF((self.width() - w) / 2, ground - 20 * scale - h, w, h),
+        p.drawPixmap(QRectF((self.width() - w) / 2, base - h, w, h),
                      picture, QRectF(picture.rect()))
-        # 上に番号、下に名前。長い記事名は小さくして2行まで（全文は図鑑で読める）
+        # 番号はシリカとステラの間、名前は足元より下。長い記事名は小さくして2行まで（全文は図鑑で読める）
         font = QFont(self.font())
         font.setBold(True)
         font.setPixelSize(round(13 * scale))
         p.setFont(font)
         p.setPen(QColor(AMBER))
-        top, width = ground + 8 * scale, self.width() - 32
+        top, width = ground + 17 * scale, self.width() - 32
         p.drawText(QRectF(16, top, width, 18 * scale), Qt.AlignmentFlag.AlignCenter,
                    entry.label + ("   NEW" if is_new else ""))
         p.setPen(QColor("#fff6e0"))

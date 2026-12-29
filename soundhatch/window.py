@@ -15,7 +15,7 @@ from .model import HERE
 from .player import AUDIO_SUFFIXES, Player
 from .session import Session
 from .widgets import (AMBER, CARD, CREAM, GLOW, INK, LINE, MUTED, NIGHT, SELECTED, ElidedLabel,
-                      SmoothList, number_font)
+                      ReorderList, number_font)
 from .zukan import Zukan, clock
 
 
@@ -153,7 +153,7 @@ class MainWindow(QMainWindow):
         self.resize(940, 660)
 
         self.egg = EggView()
-        self.playlist = SmoothList(objectName="playlist")
+        self.playlist = ReorderList(objectName="playlist")
         self.playlist.setItemDelegate(TrackDelegate(self.playlist))
         self.playlist.setMouseTracking(True)
         self.playlist.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -252,6 +252,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(bar)
         self.setCentralWidget(root)
 
+        self.playlist.moved.connect(self._move_track)
+        self.playlist.files_dropped.connect(self._drop_urls)
         self.playlist.itemSelectionChanged.connect(self._show_selection)
         self.playlist.model().rowsInserted.connect(self._show_selection)
         self.playlist.model().rowsRemoved.connect(self._show_selection)
@@ -311,6 +313,13 @@ class MainWindow(QMainWindow):
         row = self._selected_row()
         self.selection.setText(f"選択中 {row + 1 if row >= 0 else '—'} / {self.playlist.count()}")
 
+    def _move_track(self, row: int, to: int) -> None:
+        item = self.playlist.takeItem(row)
+        self.playlist.insertItem(to, item)
+        self.playlist.setCurrentItem(item)
+        self.player.move(row, to)
+        self._show_selection()
+
     def _remove_selected(self) -> None:
         row = self._selected_row()
         if row >= 0:
@@ -323,8 +332,11 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        self.add_paths([Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile()])
+        self._drop_urls(event.mimeData().urls())
         event.acceptProposedAction()
+
+    def _drop_urls(self, urls: list) -> None:
+        self.add_paths([Path(u.toLocalFile()) for u in urls if u.isLocalFile()])
 
     # --- 再生 ---
     def _toggle_play(self) -> None:
@@ -391,6 +403,8 @@ class MainWindow(QMainWindow):
     def _on_frame(self, frame) -> None:
         self.egg.on_frame(frame)
         if not self.session.resting:
+            if frame.audible:
+                self.egg.listen()
             self.egg.grow(self.session.state.egg.progress, frame)
 
     def _on_hatched(self, entry, hatch) -> None:

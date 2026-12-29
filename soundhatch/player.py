@@ -98,6 +98,14 @@ class Player(QObject):
             self.index = -1
         self.index_changed.emit(self.index)
 
+    def move(self, row: int, to: int) -> None:
+        """並び順だけを変える。再生中の曲はそのまま流し、次の曲から新しい順番になる。"""
+        playing = self.tracks[self.index] if self.index >= 0 else None
+        self.tracks.insert(to, self.tracks.pop(row))
+        if playing:
+            self.index = next(i for i, t in enumerate(self.tracks) if t is playing)
+        self.index_changed.emit(self.index)
+
     def play_at(self, index: int) -> None:
         if not 0 <= index < len(self.tracks):
             return
@@ -148,5 +156,10 @@ class Player(QObject):
 
     def _advance_later(self) -> None:
         # シグナルの処理中に音源を差し替えない。待つ間に別の曲が選ばれたら何もしない
-        index = self.index
-        QTimer.singleShot(0, lambda: self.next() if self.index == index else None)
+        track = self.tracks[self.index] if 0 <= self.index < len(self.tracks) else None
+
+        def advance() -> None:  # 待つ間に並べ替えても、同じ曲のままなら進む
+            if track and 0 <= self.index < len(self.tracks) and self.tracks[self.index] is track:
+                self.next()
+
+        QTimer.singleShot(0, advance)

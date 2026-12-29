@@ -12,12 +12,14 @@ os.environ.setdefault("QT_MEDIA_BACKEND", "ffmpeg")
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QEventLoop, QObject, QPoint, QPointF, QRect, Qt, QTimer, QUrl, Slot
-from PySide6.QtGui import QDesktopServices, QImageReader, QWheelEvent
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QPoint, QPointF, QRect, QMimeData, Qt, QTimer, QUrl, Slot
+from PySide6.QtGui import (QDesktopServices, QDragEnterEvent, QDragMoveEvent, QDropEvent, QImageReader,
+                           QMouseEvent, QWheelEvent)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from soundhatch import art
+from soundhatch import art, listeners
+from soundhatch.egg_view import EggView
 from soundhatch.model import Hatch, Track, load_catalog
 from soundhatch.player import Player
 from soundhatch.session import GOLD_SHELL, PLAIN_SHELL, Session
@@ -604,3 +606,172 @@ def test_saved_remarks_are_kept_as_written(app, tmp_path):
     detail.open(w.session.by_id["mag-gimon"])  # 新しく孵った回は共通の候補から
     assert detail.remark.text() == after[-1][1] in w.session.texts["remarks"]["*title"]
     w.close()
+
+
+def drag_row(w, row, y, during=None):
+    """曲リストの行を viewport の高さ y までドラッグする。
+
+    offscreen ではQtのドラッグが何もしないので、QDrag.exec の間に届くイベントを代わりに送る。
+    """
+    playlist, view, seen = w.playlist, w.playlist.viewport(), []
+
+    def execute(drag, _actions):
+        kind = (Qt.DropAction.MoveAction, drag.mimeData(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(view, QDragEnterEvent(QPointF(60, y), *kind))
+        move = QDragMoveEvent(QPointF(60, y), *kind)
+        QApplication.sendEvent(view, move)
+        assert move.isAccepted()
+        seen.append(playlist.gap)
+        if during:
+            during()
+        QApplication.sendEvent(view, QDropEvent(QPointF(60, y), *kind))
+        return Qt.DropAction.MoveAction
+
+    start = playlist.visualItemRect(playlist.item(row)).center()
+    left, none = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("soundhatch.widgets.QDrag.exec", execute)
+        QTest.mousePress(view, left, none, start)
+        for step in (6, 14, 22):  # 押したまま動かすと、ドラッグが始まる
+            where = QPointF(start + QPoint(0, step))
+            QApplication.sendEvent(view, QMouseEvent(QEvent.Type.MouseMove, where, view.mapToGlobal(where),
+                                                     Qt.MouseButton.NoButton, left, none))
+            if seen:
+                break
+        QTest.mouseRelease(view, left, none, start)
+    assert playlist._dragged == -1
+    return seen[0]
+
+
+def titles(w):
+    shown = [w.playlist.item(i).text().split("\n")[0] for i in range(w.playlist.count())]
+    assert shown == [t.title for t in w.player.tracks]
+    return "".join(t[0] for t in shown)
+
+
+def playing_marks(w):
+    return [i for i in range(w.playlist.count()) if w.playlist.item(i).data(Qt.ItemDataRole.UserRole)]
+
+
+def test_dragging_reorders_without_interrupting(app, tmp_path):
+    w = window_for(tmp_path / "data", speed=1)
+    w.show()
+    w.add_paths([write_wav(tmp_path / f"{n}.wav", 6, 440) for n in "abcd"])
+    w.player.play_at(1)
+    wait(lambda: w.player.media.position() > 200)
+    pause(30)
+    started, states = [], []
+    w.player.track_started.connect(started.append)
+    w.player.media.playbackStateChanged.connect(states.append)
+    before = w.player.media.position()
+    rects = [w.playlist.visualItemRect(w.playlist.item(i)) for i in range(4)]
+
+    def line_is_visible():
+        image = w.playlist.viewport().grab().toImage()
+        color = image.pixelColor(100, rects[3].bottom() + 1)
+        assert color.red() > 200 and color.blue() < 160
+
+    # 再生中のbを末尾へ
+    assert drag_row(w, 1, rects[3].bottom() - 4, line_is_visible) == 4
+    assert titles(w) == "acdb" and w.playlist.gap == -1
+    assert w.player.index == 3 and playing_marks(w) == [3]
+    assert w.selection.text() == "選択中 4 / 4"
+    # 別の曲を先頭へ。再生中の印と番号も付いていく
+    assert drag_row(w, 2, rects[0].top() + 4) == 0
+    assert titles(w) == "dacb" and playing_marks(w) == [3] and w.selection.text() == "選択中 1 / 4"
+    assert drag_row(w, 3, rects[1].top() + 4) == 1
+    assert titles(w) == "dbac" and w.player.index == 1
+    # すぐ下の隙間に落としても動かない
+    assert drag_row(w, 0, rects[1].top() + 4) == 1
+    assert titles(w) == "dbac"
+
+    assert not started and not states and w.player.playing
+    wait(lambda: w.player.media.position() > before + 200)
+    assert not started and not states
+    w.player.seek(5700)  # 曲が終わったら、新しい順番の次へ
+    wait(lambda: started)
+    assert started[0].title == "a.wav" and playing_marks(w) == [2]
+    w.player.previous()
+    assert started[-1].title == "b.wav"
+    w.close()
+
+
+def test_reordering_right_after_track_ends_still_advances(app, tmp_path):
+    w = window_for(tmp_path / "data", speed=1)
+    w.add_paths([write_wav(tmp_path / f"{n}.wav", 3, 440) for n in "abc"])
+    w.player.play_at(0)
+    w.player._advance_later()
+    w._move_track(0, 1)
+    pause(30)
+    assert titles(w) == "bac" and w.player.tracks[w.player.index].title == "c.wav"
+    w.close()
+
+
+def test_files_can_still_be_dropped_on_the_list(app, tmp_path):
+    w = window_for(tmp_path / "data", speed=1)
+    w.show()
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(write_wav(tmp_path / "a.wav", 1, 440)))])
+    event = QDropEvent(QPointF(20, 20), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
+                       Qt.KeyboardModifier.NoModifier)
+    w.playlist.dropEvent(event)
+    assert titles(w) == "a" and event.isAccepted()
+    w.close()
+
+
+def test_headphones_follow_the_sound(app):
+    pose, step, hold = listeners.Pose(), listeners.STEP_MS, listeners.HOLD_MS
+    assert not pose.advance(0) and pose.frame == listeners.NECK
+    pose.hear(1000)
+    frames = []
+    for now in range(1000, 1000 + int(step * 4), 16):
+        pose.advance(now)
+        frames.append(pose.frame)
+    assert sorted(set(frames)) == [1, 2] and frames == sorted(frames)
+    assert frames.count(1) * 16 >= step - 16
+    pose.hear(5000)
+    assert not pose.advance(5000 + hold - 1) and pose.frame == listeners.WORN  # 短い無音では外さない
+    assert pose.advance(5000 + hold) and pose.frame == listeners.LIFT
+    assert not pose.advance(5000 + hold + step - 1)
+    pose.hear(5000 + hold + step - 1)  # 外す途中で音が戻ったら、また着ける
+    assert pose.advance(5000 + hold + step) and pose.frame == listeners.WORN
+
+
+def test_headphones_react_only_to_sound_for_the_egg(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(listeners, "HOLD_MS", 700.0)
+    w = window_for(tmp_path, speed=1)
+    w.show()
+    s, pose = w.session, w.egg.pose
+    s.set_track(Track("曲"))
+    s.feed(TONE * 0)
+    pause(100)
+    assert pose.frame == listeners.NECK  # 無音では動かない
+    s.showing_result = True
+    s.feed(TONE)
+    pause(100)
+    assert pose.frame == listeners.NECK  # 結果表示中の音は卵に入らない
+    s.showing_result = False
+    s.feed(TONE)
+    wait(lambda: pose.frame == listeners.WORN)
+    seen = []
+    for _ in range(12):  # 短い無音をはさみながら続く間は着けたまま
+        s.feed(TONE)
+        pause(100)
+        seen.append(pose.frame)
+    assert set(seen) == {listeners.WORN}
+    wait(lambda: pose.frame == listeners.LIFT)
+    wait(lambda: pose.frame == listeners.NECK)
+    w.close()
+
+
+def test_listeners_do_not_cover_anything(app):
+    view = EggView()
+    for size in ((380, 420), (522, 512), (820, 740), (380, 900), (1200, 420)):
+        view.resize(*size)
+        scale, ground, stage = view._layout()
+        silica, stella = view.listener_places()
+        half = 104 * scale
+        assert 0 < silica.left() and silica.right() < size[0] / 2 - half
+        assert size[0] / 2 + half < stella.left() and stella.right() < size[0]
+        assert silica.bottom() == stella.bottom() < ground + 16 * scale < stage  # 感想はこの下、スペクトラムはさらに下
+        assert silica.top() > 30 and silica.height() > 60

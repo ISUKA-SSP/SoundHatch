@@ -1,8 +1,8 @@
 """複数の画面で使う部品。"""
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, Qt
-from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QTextLayout, QTextOption
+from PySide6.QtCore import QEasingCurve, QMimeData, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QDrag, QFont, QFontMetricsF, QPainter, QTextLayout, QTextOption
 from PySide6.QtWidgets import QAbstractItemView, QLabel, QListWidget, QSizePolicy
 
 # 「夜のプレイヤー」の配色
@@ -104,3 +104,99 @@ class SmoothList(QListWidget):
         self._glide.setEndValue(target)
         self._glide.start()
         event.accept()
+
+
+class ReorderList(SmoothList):
+    """行をドラッグして並べ替える一覧。挿入位置を線で示し、実際の移動は受け手に任せる。"""
+    moved = Signal(int, int)       # 元の行、移動後の行
+    files_dropped = Signal(list)   # 外から落とされたURL
+
+    def __init__(self, **options) -> None:
+        super().__init__(**options)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(False)
+        self._dragged = -1             # ドラッグ中の行
+        self.gap = -1                  # 挿入位置。n なら n 行目の上
+        self._scroller = QTimer(self, interval=16)  # 端の近くで止めている間も送り続ける
+        self._scroller.timeout.connect(self._auto_scroll)
+
+    def startDrag(self, _actions) -> None:
+        rows = self.selectedIndexes()
+        if not rows:
+            return
+        rect = self.visualRect(rows[0])
+        drag = QDrag(self)
+        drag.setMimeData(QMimeData())
+        drag.mimeData().setData("application/x-soundhatch-row", b"")
+        drag.setPixmap(self.viewport().grab(rect))
+        drag.setHotSpot(self.viewport().mapFromGlobal(QCursor.pos()) - rect.topLeft())
+        self._dragged = rows[0].row()
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._dragged = -1
+            self._show_gap(-1)
+
+    def _gap_at(self, y: float) -> int:
+        for row in range(self.count()):
+            if y < self.visualItemRect(self.item(row)).center().y():
+                return row
+        return self.count()
+
+    def _show_gap(self, gap: int) -> None:
+        if gap < 0:
+            self._scroller.stop()
+        if gap != self.gap:
+            self.gap = gap
+            self.viewport().update()
+
+    def _auto_scroll(self) -> None:
+        bar, y = self.verticalScrollBar(), self._drag_y
+        edge = 28
+        step = min(0, y - edge) + max(0, y - (self.viewport().height() - edge))
+        if step:
+            bar.setValue(bar.value() + round(step / 3))
+            self._show_gap(self._gap_at(y))
+
+    def dragEnterEvent(self, event) -> None:
+        if self._dragged >= 0 or any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:
+        event.accept()
+        if self._dragged >= 0:
+            self._glide.stop()
+            self._drag_y = event.position().y()
+            self._show_gap(self._gap_at(self._drag_y))
+            self._scroller.start()
+
+    def dragLeaveEvent(self, _event) -> None:
+        self._show_gap(-1)
+
+    def dropEvent(self, event) -> None:
+        event.acceptProposedAction()
+        if self._dragged < 0:
+            self.files_dropped.emit(event.mimeData().urls())
+            return
+        row, gap = self._dragged, self._gap_at(event.position().y())
+        self._show_gap(-1)
+        to = gap - 1 if gap > row else gap  # 抜いた分だけ詰まる
+        if to != row:
+            self.moved.emit(row, to)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if self.gap < 0 or not self.count():
+            return
+        last = self.gap == self.count()
+        rect = self.visualItemRect(self.item(self.gap - last))
+        y = min(max(rect.bottom() + 1 if last else rect.top(), 3), self.viewport().height() - 4)
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(AMBER))
+        p.drawEllipse(QPointF(4, y), 3.5, 3.5)
+        p.drawRect(QRectF(4, y - 1, self.viewport().width() - 10, 2))
